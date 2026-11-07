@@ -1,0 +1,97 @@
+"""启动 / 停止千机链，查询下次计划运行时间。"""
+from __future__ import annotations
+
+import ctypes
+import json
+import subprocess
+import time
+
+import psutil
+
+from . import paths
+
+CREATE_NO_WINDOW = 0x08000000
+CREATE_NEW_CONSOLE = 0x00000010
+_next_run_cache = {"at": 0.0, "value": ""}
+
+
+def runner_processes() -> list[psutil.Process]:
+    out = []
+    for p in psutil.process_iter(["name"]):
+        if (p.info["name"] or "").lower() == paths.RUNNER_PROCESS_NAME.lower():
+            out.append(p)
+    return out
+
+
+def runner_alive() -> bool:
+    return bool(runner_processes())
+
+
+def is_admin() -> bool:
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def run_all() -> str:
+    if runner_alive():
+        raise RuntimeError("已经有一轮在运行了")
+    _schtasks_run(paths.SCHEDULED_TASK)
+    return "已开始运行全部"
+
+
+def run_step(config_index: int) -> str:
+    """写下请求后触发计划任务"千机链单独运行"，运行与看板进程互不影响。"""
+    if runner_alive():
+        raise RuntimeError("已经有一轮在运行了，等它结束再单独重跑")
+    paths.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    req = paths.DATA_DIR / "run_step_request.json"
+    req.write_text(json.dumps({"index": int(config_index), "requested_at": time.time()}), encoding="utf-8")
+    _schtasks_run(paths.STEP_TASK)
+    return "已开始单独运行"
+
+
+def _schtasks_run(task: str) -> None:
+    r = subprocess.run(["schtasks", "/run", "/tn", task],
+                       capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=30)
+    if r.returncode != 0:
+        raise RuntimeError(f"启动计划任务「{task}」失败：" + r.stdout.decode("gbk", "replace").strip())
+
+
+def stop() -> str:
+    procs = runner_processes()
+    if not procs:
+        raise RuntimeError("当前没有在运行")
+    victims = []
+    for p in procs:
+        try:
+            victims += p.children(recursive=True)
+        except psutil.Error:
+            pass
+        victims.append(p)
+    for p in victims:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(victims, timeout=10)
+    return "已停止运行"
+
+
+def next_run() -> str:
+    """计划任务下次运行时间（ISO 字符串），缓存 5 分钟。"""
+    if time.time() - _next_run_cache["at"] < 300:
+        return _next_run_cache["value"]
+    value = ""
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             f"(Get-ScheduledTaskInfo -TaskName '{paths.SCHEDULED_TASK}').NextRunTime.ToString('s')"],
+            capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=20,
+        )
+        value = r.stdout.decode("utf-8", "replace").strip()
+    except Exception:
+        pass
+    _next_run_cache.update(at=time.time(), value=value)
+    return value

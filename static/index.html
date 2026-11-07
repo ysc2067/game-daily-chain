@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>每日日常 · 千机链</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --panel-2: #f1f3f6; --line: #e3e6eb; --line-2: #d3d8df;
+  --text: #1c2026; --text-2: #5d6673; --text-3: #8b94a1;
+  --accent: #2f6fed; --accent-bg: #e8f0fe;
+  --ok: #1f9d55; --ok-bg: #e6f6ec; --warn: #b7791f; --warn-bg: #fdf3e1;
+  --bad: #d64545; --bad-bg: #fdecec; --run: #2f6fed; --run-bg: #e8f0fe; --mute-bg: #eef0f3;
+  --radius: 12px; --shadow: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111317; --panel: #191c21; --panel-2: #20242a; --line: #2a2f37; --line-2: #363c45;
+    --text: #e8eaee; --text-2: #a1a9b5; --text-3: #6f7884;
+    --accent: #6c9cff; --accent-bg: #1c2a44;
+    --ok: #4cc07f; --ok-bg: #16301f; --warn: #e0a645; --warn-bg: #3a2c12;
+    --bad: #f07171; --bad-bg: #3b1c1c; --run: #6c9cff; --run-bg: #1c2a44; --mute-bg: #23272e;
+    --shadow: none; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line-2); background: var(--panel); border-radius: 8px; padding: 7px 14px; display: inline-flex; align-items: center; gap: 6px; transition: background .15s, border-color .15s; }
+button:hover { background: var(--panel-2); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { filter: brightness(1.06); }
+button.danger { color: var(--bad); border-color: var(--bad); background: transparent; }
+button.icon { padding: 7px 9px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+svg.i { width: 16px; height: 16px; flex: none; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 28px 24px 60px; }
+header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: .2px; }
+.sub { color: var(--text-2); font-size: 13px; margin-top: 4px; display: flex; gap: 14px; flex-wrap: wrap; }
+.sub b { color: var(--text); font-weight: 600; }
+.actions { display: flex; gap: 8px; }
+.strip { display: flex; gap: 10px; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 16px; font-size: 13px; color: var(--text-2); box-shadow: var(--shadow); }
+.strip .items { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.strip .hl { color: var(--text); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 22px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); cursor: pointer; transition: border-color .15s, transform .15s; position: relative; min-height: 104px; }
+.card:hover { border-color: var(--line-2); transform: translateY(-1px); }
+.card.running { border-color: var(--run); }
+.card.off { opacity: .55; }
+.card .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.card .name { font-size: 16px; font-weight: 600; }
+.card .tool { color: var(--text-3); font-size: 12px; margin-top: 2px; }
+.card .meta { margin-top: 10px; font-size: 13px; color: var(--text-2); display: flex; gap: 10px; flex-wrap: wrap; }
+.card .reason { margin-top: 6px; font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill { font-size: 12px; padding: 2px 9px; border-radius: 999px; font-weight: 500; white-space: nowrap; }
+.s-success { background: var(--ok-bg); color: var(--ok); }
+.s-partial { background: var(--warn-bg); color: var(--warn); }
+.s-failed, .s-timeout, .s-interrupted { background: var(--bad-bg); color: var(--bad); }
+.s-running { background: var(--run-bg); color: var(--run); }
+.s-waiting, .s-skipped, .s-none { background: var(--mute-bg); color: var(--text-2); }
+.bar { height: 4px; background: var(--panel-2); border-radius: 2px; margin-top: 10px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--run); border-radius: 2px; transition: width .6s; }
+.bar.indet > div { width: 30% !important; animation: slide 1.4s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.section-title { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 2px 10px; }
+.section-title h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.legend { display: flex; gap: 12px; font-size: 12px; color: var(--text-3); }
+.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); overflow-x: auto; }
+table.hist { border-collapse: separate; border-spacing: 4px; font-size: 12px; }
+table.hist th { font-weight: 500; color: var(--text-3); padding: 0 2px; cursor: pointer; white-space: nowrap; }
+table.hist th:hover { color: var(--accent); }
+table.hist th.today { color: var(--accent); }
+table.hist td.label { color: var(--text-2); padding-right: 10px; white-space: nowrap; font-size: 13px; }
+.cell { width: 22px; height: 22px; border-radius: 5px; cursor: pointer; display: block; }
+.cell.c-success { background: var(--ok); } .cell.c-partial { background: var(--warn); }
+.cell.c-failed, .cell.c-timeout, .cell.c-interrupted { background: var(--bad); }
+.cell.c-running { background: var(--run); } .cell.c-skipped { background: var(--line-2); }
+.cell.c-none, .cell.c-waiting { background: var(--panel-2); cursor: default; }
+.cell:hover:not(.c-none) { outline: 2px solid var(--line-2); outline-offset: 1px; }
+.scrim { position: fixed; inset: 0; background: rgba(10,12,16,.35); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 10; }
+.scrim.open { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); background: var(--panel); border-left: 1px solid var(--line); transform: translateX(100%); transition: transform .22s ease; z-index: 11; display: flex; flex-direction: column; }
+.drawer.open { transform: none; }
+.drawer .dh { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.drawer .dh h3 { margin: 0; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.drawer .db { padding: 16px 20px 40px; overflow-y: auto; flex: 1; }
+.kv { display: grid; grid-template-columns: 72px 1fr; gap: 6px 12px; font-size: 13px; margin-bottom: 16px; }
+.kv dt { color: var(--text-3); } .kv dd { margin: 0; }
+.dsec { font-size: 13px; font-weight: 600; margin: 18px 0 8px; color: var(--text-2); }
+.timeline { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.timeline li { display: grid; grid-template-columns: 64px 14px 1fr; gap: 8px; padding: 3px 0; align-items: baseline; }
+.timeline .t { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.timeline .d { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); align-self: center; }
+.timeline .good .d { background: var(--ok); } .timeline .bad .d { background: var(--bad); }
+.timeline .bad .x { color: var(--bad); }
+pre.log { background: var(--panel-2); border-radius: 8px; padding: 10px 12px; font: 12px/1.5 Consolas, "Cascadia Mono", monospace; max-height: 340px; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 0 0 8px; }
+details summary { cursor: pointer; font-size: 12px; color: var(--text-2); margin-bottom: 6px; word-break: break-all; }
+.shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.shots a { display: block; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.shots img { width: 100%; display: block; }
+.shots span { display: block; font-size: 11px; color: var(--text-3); padding: 3px 6px; }
+.runbox { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.runbox .rh { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-2); margin-bottom: 6px; }
+.runstep { display: flex; justify-content: space-between; align-items: center; padding: 5px 4px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.runstep:hover { background: var(--panel-2); }
+.set-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.set-row .n { font-weight: 500; } .set-row .n small { display: block; color: var(--text-3); font-weight: 400; font-size: 12px; }
+.set-row input[type=number] { width: 70px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font: inherit; }
+.switch { position: relative; width: 36px; height: 20px; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch span { position: absolute; inset: 0; background: var(--line-2); border-radius: 20px; transition: .2s; cursor: pointer; }
+.switch span::after { content: ""; position: absolute; width: 16px; height: 16px; left: 2px; top: 2px; background: #fff; border-radius: 50%; transition: .2s; }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::after { transform: translateX(16px); }
+.mv { display: flex; gap: 4px; } .mv button { padding: 4px 6px; }
+.note { font-size: 12px; color: var(--text-3); margin-top: 12px; }
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 8px; font-size: 13px; opacity: 0; transition: .25s; z-index: 20; pointer-events: none; }
+.toast.show { opacity: 1; transform: translateX(-50%); }
+.toast.err { background: var(--bad); color: #fff; }
+.empty { color: var(--text-3); font-size: 13px; padding: 6px 0; }
+@media (max-width: 600px) {
+  .wrap { padding: 18px 14px 50px; }
+  header { align-items: flex-start; }
+  .grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card { padding: 12px; min-height: 96px; }
+  .card .name { font-size: 15px; }
+  .set-row { grid-template-columns: 1fr auto; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1 id="title">每日日常</h1>
+      <div class="sub" id="sub">加载中…</div>
+    </div>
+    <div class="actions" id="actions"></div>
+  </header>
+  <div class="strip" id="strip" hidden></div>
+  <div class="grid" id="cards"></div>
+  <div class="section-title">
+    <h2>最近两周</h2>
+    <div class="legend">
+      <span style="--c: var(--ok)">成功</span><span style="--c: var(--warn)">部分失败</span>
+      <span style="--c: var(--bad)">失败/超时</span><span style="--c: var(--line-2)">已跳过</span>
+    </div>
+  </div>
+  <div class="panel"><table class="hist" id="hist"></table></div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="dh"><h3 id="dtitle"></h3><div style="display:flex;gap:8px" id="dactions"></div></div>
+  <div class="db" id="dbody"></div>
+</aside>
+<div class="toast" id="toast"></div>
+
+<script>
+const ICON = {
+  play: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16l13-8z"/></svg>',
+  stop: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  gear: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4.3a1.7 1.7 0 0 1 3.4 0 1.7 1.7 0 0 0 2.6 1.1 1.7 1.7 0 0 1 2.3 2.3 1.7 1.7 0 0 0 1.1 2.6 1.7 1.7 0 0 1 0 3.4 1.7 1.7 0 0 0-1.1 2.6 1.7 1.7 0 0 1-2.3 2.3 1.7 1.7 0 0 0-2.6 1.1 1.7 1.7 0 0 1-3.4 0 1.7 1.7 0 0 0-2.6-1.1 1.7 1.7 0 0 1-2.3-2.3 1.7 1.7 0 0 0-1.1-2.6 1.7 1.7 0 0 1 0-3.4 1.7 1.7 0 0 0 1.1-2.6 1.7 1.7 0 0 1 2.3-2.3 1.7 1.7 0 0 0 2.6-1.1z"/><circle cx="12" cy="12" r="3"/></svg>',
+  x: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  up: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  down: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>',
+  refresh: '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let S = null, timer = null, drawerKind = null, drawerArgs = null;
+
+function fmtDur(sec) {
+  sec = Math.round(sec || 0);
+  if (sec < 60) return sec + " 秒";
+  const m = Math.floor(sec / 60), s = sec % 60;
+  if (m < 60) return s ? `${m} 分 ${s} 秒` : `${m} 分`;
+  return `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
+}
+function dayLabel(d) {
+  const t = new Date(S.today + "T00:00:00"), x = new Date(d + "T00:00:00");
+  const diff = Math.round((t - x) / 86400000);
+  const md = `${x.getMonth() + 1}月${x.getDate()}日`;
+  return diff === 0 ? `今天 · ${md}` : diff === 1 ? `昨天 · ${md}` : md;
+}
+function nextRunText(iso) {
+  if (!iso) return "未知";
+  const d = new Date(iso), now = new Date();
+  const hm = d.toTimeString().slice(0, 5);
+  const days = Math.round((new Date(d.toDateString()) - new Date(now.toDateString())) / 86400000);
+  return (days === 0 ? "今天 " : days === 1 ? "明天 " : `${d.getMonth() + 1}/${d.getDate()} `) + hm;
+}
+function toast(msg, err) {
+  const t = $("toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
+  clearTimeout(t._h); t._h = setTimeout(() => (t.className = "toast"), 2600);
+}
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `请求失败 ${r.status}`);
+  return data;
+}
+async function post(path, body) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+}
+
+// ---------------- 首页 ----------------
+function renderHeader() {
+  const games = S.cards.filter((c) => c.kind === "game");
+  const count = (st) => games.filter((c) => st.includes(c.result.status)).length;
+  const ok = count(["success"]), part = count(["partial"]), bad = count(["failed", "timeout", "interrupted"]);
+  const runs = S.focus_runs.filter((r) => r.kind === "full" && r.ran_game);
+  const last = runs[runs.length - 1];
+  $("title").textContent = dayLabel(S.focus_day);
+  const bits = [];
+  if (S.runner_alive) bits.push(`<span><b style="color:var(--run)">正在运行</b> · ${S.current_run ? S.current_run.start.slice(0, 5) + " 开始" : ""}</span>`);
+  else if (last) bits.push(`<span>${last.start.slice(0, 5)} 开始 · ${last.end ? last.end.slice(0, 5) + " 结束" : "未正常结束"}</span>`);
+  else bits.push(`<span>今天还没运行</span>`);
+  bits.push(`<span><b>${ok}</b> 成功${part ? ` · <b>${part}</b> 部分失败` : ""}${bad ? ` · <b style="color:var(--bad)">${bad}</b> 失败` : ""}</span>`);
+  bits.push(`<span>下次运行 ${nextRunText(S.next_run)}</span>`);
+  $("sub").innerHTML = bits.join("");
+  $("actions").innerHTML = (S.runner_alive
+    ? `<button class="danger" onclick="stopRun()">${ICON.stop}停止</button>`
+    : `<button class="primary" onclick="runAll()">${ICON.play}运行全部</button>`)
+    + `<button class="icon" title="脚本链设置" aria-label="脚本链设置" onclick="openSettings()">${ICON.gear}</button>`;
+}
+
+function renderStrip() {
+  const m = S.maintenance || [];
+  const strip = $("strip");
+  const pre = S.cards.filter((c) => c.kind === "python");
+  if (!m.length && !pre.length) { strip.hidden = true; return; }
+  const updates = m.filter((e) => /自动更新/.test(e.text) || /已重新生成/.test(e.text));
+  const latest = {};
+  updates.forEach((e) => {
+    const regen = e.text.match(/已重新生成 .*\\([^\\]+)$/);
+    if (regen) { latest["启动程序 " + regen[1]] = { text: "已补回" }; return; }
+    const k = (e.text.match(/^\[(.+?) 自动更新\]/) || [])[1] || e.text;
+    latest[k] = e;
+  });
+  const items = Object.entries(latest).map(([k, e]) => {
+    const txt = e.text.replace(/^\[.+? 自动更新\]\s*/, "");
+    const hl = /已更新|发现新版本|回滚|失败|出错/.test(txt);
+    return `<span class="${hl ? "hl" : ""}">${esc(k)}：${esc(txt)}</span>`;
+  });
+  const cleaned = m.filter((e) => /清理残留进程/.test(e.text)).pop();
+  if (cleaned) items.unshift(`<span class="hl">${esc(cleaned.text.replace("开跑前", ""))}</span>`);
+  strip.hidden = false;
+  strip.innerHTML = `<span style="flex:none">${ICON.refresh}</span><div class="items">${items.join("") || "<span>开跑前检查：一切正常</span>"}</div>`;
+}
+
+function renderCards() {
+  $("cards").innerHTML = S.cards.filter((c) => c.kind === "game").map((c) => {
+    const r = c.result, st = r.status;
+    const running = st === "running";
+    let meta = [];
+    if (running) meta.push(`已运行 ${fmtDur(r.duration)}`);
+    else if (r.duration) meta.push(fmtDur(r.duration));
+    if (r.start && !running) meta.push(r.start.slice(0, 5));
+    if (r.attempts > 1) meta.push(`重试 ${r.attempts - 1} 次`);
+    if (r.run_kind === "debug") meta.push("单独运行");
+    if (!c.enabled) meta = ["已在设置中关闭"];
+    let bar = "";
+    if (running) {
+      bar = c.typical ? `<div class="bar"><div style="width:${Math.min(95, (r.duration / c.typical) * 100)}%"></div></div>`
+                      : `<div class="bar indet"><div></div></div>`;
+    }
+    const reason = r.reason && st !== "success" ? `<div class="reason" title="${esc(r.reason)}">${esc(r.reason)}</div>` : "";
+    const click = r.run_id ? `openStep('${r.run_id}',${r.step_index})` : `toast('还没有运行记录')`;
+    return `<div class="card ${running ? "running" : ""} ${c.enabled ? "" : "off"}" onclick="${click}">
+      <div class="top"><div><div class="name">${esc(c.label)}</div><div class="tool">${esc(c.tool)}</div></div>
+      <span class="pill s-${st}">${esc(r.status_text)}</span></div>
+      <div class="meta">${meta.map(esc).join(" · ")}</div>${reason}${bar}</div>`;
+  }).join("");
+}
+
+function renderHistory() {
+  const h = S.history;
+  const head = `<tr><th></th>${h.dates.map((d) => {
+    const x = new Date(d + "T00:00:00");
+    return `<th class="${d === S.today ? "today" : ""}" onclick="openDay('${d}')" title="查看这天">${x.getMonth() + 1}/${x.getDate()}</th>`;
+  }).join("")}</tr>`;
+  const rows = h.rows.map((row) => `<tr><td class="label">${esc(row.label)}</td>${row.cells.map((c) => {
+    const tip = c.status === "none" ? `${c.date} 无记录` : `${c.date} ${c.status_text}${c.duration ? " · " + fmtDur(c.duration) : ""}${c.reason ? " · " + c.reason : ""}`;
+    const click = c.status === "none" ? "" : `onclick="openDay('${c.date}')"`;
+    return `<td><span class="cell c-${c.status}" title="${esc(tip)}" ${click}></span></td>`;
+  }).join("")}</tr>`).join("");
+  $("hist").innerHTML = head + rows;
+}
+
+async function refresh() {
+  try {
+    S = await api("/api/state");
+    renderHeader(); renderStrip(); renderCards(); renderHistory();
+    if (drawerKind === "step" && S.runner_alive) openStep(...drawerArgs, true);
+  } catch (e) {
+    $("sub").textContent = "无法连接看板服务：" + e.message;
+  }
+  clearTimeout(timer);
+  timer = setTimeout(refresh, S && S.runner_alive ? 3000 : 20000);
+}
+
+// ---------------- 操作 ----------------
+async function runAll() {
+  if (!confirm("现在运行全部日常？")) return;
+  try { toast((await post("/api/run-all")).message); setTimeout(refresh, 2500); } catch (e) { toast(e.message, true); }
+}
+async function stopRun() {
+  if (!confirm("停止正在运行的日常？正在进行的游戏会被直接关闭。")) return;
+  try { toast((await post("/api/stop")).message); setTimeout(refresh, 1500); } catch (e) { toast(e.message, true); }
+}
+async function runStep(idx, label) {
+  if (!confirm(`单独运行「${label}」？`)) return;
+  try { toast((await post(`/api/run-step/${idx}`)).message); closeDrawer(); setTimeout(refresh, 2500); } catch (e) { toast(e.message, true); }
+}
+
+// ---------------- 抽屉 ----------------
+function openDrawer(kind, args, title, actions, body) {
+  drawerKind = kind; drawerArgs = args;
+  $("dtitle").innerHTML = title; $("dactions").innerHTML = actions + `<button class="icon" aria-label="关闭" onclick="closeDrawer()">${ICON.x}</button>`;
+  $("dbody").innerHTML = body;
+  $("drawer").classList.add("open"); $("scrim").classList.add("open"); $("drawer").setAttribute("aria-hidden", "false");
+}
+function closeDrawer() {
+  drawerKind = null;
+  $("drawer").classList.remove("open"); $("scrim").classList.remove("open"); $("drawer").setAttribute("aria-hidden", "true");
+}
+$("scrim").onclick = closeDrawer;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+
+async function openStep(runId, idx, silent) {
+  let d;
+  try { d = await api(`/api/step/${runId}/${idx}`); } catch (e) { if (!silent) toast(e.message, true); return; }
+  if (silent && drawerKind !== "step") return;
+  const scrollTop = $("dbody").scrollTop;
+  const kv = `<dl class="kv">
+    <dt>日期</dt><dd>${esc(dayLabel(d.date))}${d.run_kind === "debug" ? " · 单独运行" : ""}</dd>
+    <dt>时间</dt><dd>${esc(d.start)} – ${esc(d.end || "进行中")} · ${fmtDur(d.duration)}</dd>
+    ${d.attempts > 1 ? `<dt>尝试</dt><dd>${d.attempts} 次</dd>` : ""}
+    ${d.stats ? `<dt>统计</dt><dd>${esc(d.stats.replace("任务统计：", ""))}</dd>` : ""}
+    ${d.reason ? `<dt>说明</dt><dd>${esc(d.reason)}</dd>` : ""}
+  </dl>`;
+  const tl = d.events.length ? `<div class="dsec">经过</div><ul class="timeline">${d.events.map((e) =>
+    `<li class="${e.level}"><span class="t">${esc(e.time)}</span><span class="d"></span><span class="x">${esc(e.text)}</span></li>`).join("")}</ul>` : "";
+  const shots = d.screenshots.length ? `<div class="dsec">失败截图</div><div class="shots">${d.screenshots.map((s) => {
+    const u = "/api/file?path=" + encodeURIComponent(s.path);
+    return `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" loading="lazy" alt="截图 ${esc(s.time)}"><span>${esc(s.time)}</span></a>`;
+  }).join("")}</div>` : "";
+  const logs = d.logs.filter((l) => l.lines.length).map((l, i) =>
+    `<details ${i === d.logs.length - 1 ? "open" : ""}><summary>${esc(l.file)}（${l.lines.length} 行）</summary><pre class="log">${esc(l.lines.join("\n"))}</pre></details>`).join("");
+  const logSec = logs ? `<div class="dsec">工具日志</div>${logs}` : "";
+  const act = d.config_index !== null && !S.runner_alive
+    ? `<button onclick="runStep(${d.config_index}, '${esc(d.label)}')">${ICON.play}单独重跑</button>` : "";
+  openDrawer("step", [runId, idx], `${esc(d.label)} <span class="pill s-${d.status}">${esc(d.status_text)}</span>`, act, kv + tl + shots + logSec);
+  if (silent) $("dbody").scrollTop = scrollTop;
+}
+
+async function openDay(date) {
+  let d;
+  try { d = await api(`/api/day/${date}`); } catch (e) { toast(e.message, true); return; }
+  const runs = d.runs.slice().reverse().map((r) => {
+    const steps = r.steps.filter((s) => s.status !== "skipped");
+    return `<div class="runbox"><div class="rh"><span>${r.start.slice(0, 5)} – ${r.end ? r.end.slice(0, 5) : "进行中"} · ${r.kind === "debug" ? "单独运行 " + esc(r.debug_target) : "完整运行"}</span>
+      <span>${r.running ? "运行中" : r.finished ? "" : "未正常结束"}</span></div>
+      ${steps.map((s) => `<div class="runstep" onclick="openStep('${r.id}',${s.step_index})"><span>${esc(s.label)}</span>
+        <span style="display:flex;gap:10px;align-items:center;color:var(--text-3);font-size:12px">${s.duration ? fmtDur(s.duration) : ""}<span class="pill s-${s.status}">${esc(s.status_text)}</span></span></div>`).join("") || '<div class="empty">这次运行没有执行任何步骤</div>'}
+    </div>`;
+  }).join("") || '<div class="empty">这天没有运行记录</div>';
+  const maint = d.maintenance.length ? `<div class="dsec">开跑前检查与更新</div><ul class="timeline">${d.maintenance.map((e) =>
+    `<li class="${/已更新/.test(e.text) ? "good" : /失败|出错|回滚/.test(e.text) ? "bad" : ""}"><span class="t">${esc(e.time)}</span><span class="d"></span><span class="x">${esc(e.text)}</span></li>`).join("")}</ul>` : "";
+  openDrawer("day", [date], esc(dayLabel(date)), "", runs + maint);
+}
+
+// ---------------- 设置 ----------------
+let cfg = [];
+async function openSettings() {
+  try { cfg = await api("/api/config"); } catch (e) { toast(e.message, true); return; }
+  renderSettings();
+}
+function renderSettings() {
+  const rows = cfg.map((s, i) => `<div class="set-row">
+    <div class="n">${esc(s.label)}<small>${s.kind === "python" ? "内置步骤" : esc(s.tool) + " · " + esc(s.script_name)}</small></div>
+    <label title="超时（分钟）" style="font-size:12px;color:var(--text-3);display:flex;align-items:center;gap:6px">超时
+      <input type="number" min="1" max="1440" value="${s.timeout_minutes}" onchange="cfg[${i}].timeout_minutes=+this.value"> 分</label>
+    <div class="mv"><button aria-label="上移" ${i === 0 ? "disabled" : ""} onclick="moveStep(${i},-1)">${ICON.up}</button>
+      <button aria-label="下移" ${i === cfg.length - 1 ? "disabled" : ""} onclick="moveStep(${i},1)">${ICON.down}</button></div>
+    <label class="switch" title="启用"><input type="checkbox" ${s.enabled ? "checked" : ""} onchange="cfg[${i}].enabled=this.checked"><span></span></label>
+  </div>`).join("");
+  openDrawer("settings", [], "脚本链设置", `<button class="primary" onclick="saveSettings()">保存</button>`,
+    rows + `<p class="note">按顺序从上往下运行。脚本路径、进程名等高级设置请在原来的千机链配置器里修改。保存前会自动备份原配置。</p>`);
+}
+function moveStep(i, d) { const j = i + d; [cfg[i], cfg[j]] = [cfg[j], cfg[i]]; renderSettings(); }
+async function saveSettings() {
+  try {
+    const res = await post("/api/config", { steps: cfg.map((s) => ({ key: s.key, enabled: s.enabled, timeout_minutes: s.timeout_minutes })) });
+    cfg = res.steps; toast(res.message); closeDrawer(); refresh();
+  } catch (e) { toast(e.message, true); }
+}
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+refresh();
+</script>
+</body>
+</html>
