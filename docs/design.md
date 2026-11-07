@@ -26,7 +26,7 @@
 | `dashboard/details.py` | 工具日志时间窗口、截图、开跑前检查记录 |
 | `dashboard/chain_config.py` | 读写 `01.yml`，保存前备份（保留 30 份），校验规则同千机链 |
 | `dashboard/control.py` | 运行全部 / 单独运行 / 停止 / 下次运行时间 |
-| `console/` | PySide6 界面：主窗口、对话框、组件、主题 |
+| `console/` | 界面（PySide6-Fluent-Widgets）：`main_window` 左侧导航 + 云母；`pages` 今天/历史/脚本链；`dialogs` 蒙层对话框；`widgets` 游戏图标/卡片；`theme` 配色 |
 | `console_app.py` | 入口；`--selftest 图片路径` 用于打包自检 |
 | `run_step_task.py` | 计划任务"千机链单独运行"的入口 |
 | `build_exe.ps1` | 打包为 `dist\千机链控制台.exe`（单文件） |
@@ -50,3 +50,10 @@
 - `tests/test_log_parser.py`、`tests/test_chain_config.py`（unittest）。
 - `tests/snapshot_ui.py`：源码运行界面，把各页面与对话框截图到 `data/ui_snapshots/`。
 - 打包后：`千机链控制台.exe --selftest 图片` 验证 exe 能读到真实数据。
+
+## 视觉（2026-11-08 第三版）
+
+参考本机绝区零一条龙、三月七、MFW（同为 PySide6-Fluent-Widgets），采用 Windows 11 Fluent 设计：
+深色 + 云母材质、商店式左侧导航、四张统计卡片、带游戏官方图标（从游戏 exe 提取并缓存到 `data/icons`）的卡片、
+窗口内蒙层对话框、右上角通知条。注意：云母由系统合成，`widget.grab()` 截不到，自检截图需截屏幕区域；
+Fluent `SpinBox` 在深色蒙层对话框里不显示数字，超时输入改用带整数校验的 `LineEdit`。
