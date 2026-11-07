@@ -238,6 +238,8 @@ def parse(text: str, date: str, runner_alive: bool = False) -> list[dict]:
             if step is not None:
                 step.status = "running"
         else:
+            if step is not None and not step.closed and not step.timeout:
+                step.reason = "运行被中途停止"
             close_step(last_time)
             run.end = run.end or last_time
             for s in run.steps:

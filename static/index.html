@@ -288,6 +288,8 @@ function renderHistory() {
     return `<td><span class="cell c-${c.status}" title="${esc(tip)}" ${click}></span></td>`;
   }).join("")}</tr>`).join("");
   $("hist").innerHTML = head + rows;
+  const panel = $("hist").parentElement;
+  panel.scrollLeft = panel.scrollWidth;  // 窄屏时默认显示最近几天
 }
 
 async function refresh() {

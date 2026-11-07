@@ -55,7 +55,9 @@ def _records_by_day(runs: list[dict], steps: list[dict]) -> dict:
             if key is None:
                 continue
             day = days.setdefault(run["date"], {})
-            if rec["status"] == "skipped" and key in day:
+            # 跳过的、被中途停止的记录，不覆盖当天已经有明确结果的同一项
+            if rec["status"] in ("skipped", "interrupted") and key in day \
+                    and day[key]["status"] not in ("skipped", "interrupted"):
                 continue
             day[key] = _step_view(rec, run, idx)
     return days
