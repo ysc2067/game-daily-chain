@@ -9,55 +9,70 @@ from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from console import theme  # noqa: E402
-from console.dialogs import DayDialog, EditDialog, StepDialog  # noqa: E402
-from console.main_window import MainWindow  # noqa: E402
-from dashboard import chain_config  # noqa: E402
 
 OUT = ROOT / "data" / "ui_snapshots"
 OUT.mkdir(parents=True, exist_ok=True)
 
 app = QApplication(sys.argv)
-app.setStyleSheet(theme.QSS)
+theme.apply_theme()
+app.setStyleSheet(theme.EXTRA_QSS)
+from console.dialogs import DayDialog, EditDialog, StepDialog  # noqa: E402
+from console.main_window import MainWindow  # noqa: E402
+from dashboard import chain_config  # noqa: E402
+
 win = MainWindow()
 win.show()
-steps = []
 
 
-def shot(widget, name):
-    widget.grab().save(str(OUT / f"{name}.png"))
+def shot(name):
+    # 云母材质由系统合成在窗口背后，widget.grab() 拿不到，只能截屏幕上窗口所在区域
+    win.raise_()
+    win.activateWindow()
+    g = win.frameGeometry()
+    win.screen().grabWindow(0, g.x(), g.y(), g.width(), g.height()).save(str(OUT / f"{name}.png"))
     print("saved", name, flush=True)
 
 
-def after_load():
-    if win.S is None:
-        QTimer.singleShot(500, after_load)
+def seq(steps, delay=700):
+    if not steps:
+        app.quit()
         return
-    shot(win, "1_today")
-    win.tab_group.button(1).click()
-    QTimer.singleShot(400, lambda: (shot(win, "2_history"), win.tab_group.button(2).click(),
-                                    QTimer.singleShot(400, page3)))
+    fn = steps.pop(0)
+    fn()
+    QTimer.singleShot(delay, lambda: seq(steps, delay))
 
 
-def page3():
-    shot(win, "3_chain")
+def start():
+    if win.S is None:
+        QTimer.singleShot(400, start)
+        return
     card = next(c for c in win.S["cards"] if c["label"] == "异环")
-    dlg = StepDialog(card["result"]["run_id"], card["result"]["step_index"], win)
-    dlg.show()
-    QTimer.singleShot(2500, lambda: (shot(dlg, "4_step"), dlg.close(), day()))
+    dlg = {}
+    seq([
+        lambda: shot("1_today"),
+        lambda: win.switchTo(win.history),
+        lambda: shot("2_history"),
+        lambda: win.switchTo(win.chain),
+        lambda: shot("3_chain"),
+        lambda: win.switchTo(win.today),
+        lambda: dlg.update(s=StepDialog(card["result"]["run_id"], card["result"]["step_index"], win)) or dlg["s"].show(),
+        lambda: None,
+        lambda: shot("4_step_timeline"),
+        lambda: dlg["s"].seg.setCurrentItem("logs") or dlg["s"].stack.setCurrentIndex(1),
+        lambda: shot("4_step_logs"),
+        lambda: dlg["s"].seg.setCurrentItem("shots") or dlg["s"].stack.setCurrentIndex(2),
+        lambda: shot("4_step_shots"),
+        lambda: dlg["s"].close(),
+        lambda: dlg.update(d=DayDialog(win.S["focus_day"], win)) or dlg["d"].show(),
+        lambda: None,
+        lambda: shot("5_day"),
+        lambda: dlg["d"].close(),
+        lambda: dlg.update(e=EditDialog(chain_config.load()[5], win)) or dlg["e"].show(),
+        lambda: shot("6_edit"),
+        lambda: dlg["e"].close(),
+    ])
 
 
-def day():
-    dlg = DayDialog(win.S["focus_day"], win)
-    dlg.show()
-    QTimer.singleShot(2000, lambda: (shot(dlg, "5_day"), dlg.close(), edit()))
-
-
-def edit():
-    dlg = EditDialog(chain_config.load()[5], win)
-    dlg.show()
-    QTimer.singleShot(500, lambda: (shot(dlg, "6_edit"), dlg.close(), app.quit()))
-
-
-QTimer.singleShot(800, after_load)
-QTimer.singleShot(30000, app.quit)
+QTimer.singleShot(800, start)
+QTimer.singleShot(60000, app.quit)
 app.exec()

@@ -99,7 +99,7 @@ def build_state() -> dict:
 
     dates = [(dt.date.today() - dt.timedelta(days=i)).isoformat() for i in range(HISTORY_DAYS - 1, -1, -1)]
     matrix = [
-        {"key": s["key"], "label": s["label"],
+        {"key": s["key"], "label": s["label"], "game_process": s["game_process"],
          "cells": [{"date": d, **({k: by_day[d][s["key"]][k] for k in ("status", "status_text", "reason", "duration")}
                                    if d in by_day and s["key"] in by_day[d] else {"status": "none"})}
                    for d in dates]}
@@ -107,6 +107,21 @@ def build_state() -> dict:
     ]
 
     focus_runs = [r for r in runs if r["date"] == focus_day]
+    recent = []
+    for r in reversed(runs):
+        done = [rec for rec in r["steps"] if rec["kind"] == "external"]
+        if not done:
+            continue
+        marks = []
+        for rec in done:
+            key = _match_key(rec, steps)
+            cfg = next((s for s in steps if s["key"] == key), None)
+            marks.append({"label": cfg["label"] if cfg else rec["name"], "status": rec["status"],
+                          "status_text": log_parser.STATUS_TEXT[rec["status"]]})
+        recent.append({"id": r["id"], "date": r["date"], "start": r["start"], "end": r["end"], "kind": r["kind"],
+                       "running": r["running"], "finished": r["finished"], "steps": marks})
+        if len(recent) >= 10:
+            break
     return {
         "now": dt.datetime.now().isoformat(timespec="seconds"),
         "today": today,
@@ -122,6 +137,7 @@ def build_state() -> dict:
         "cards": cards,
         "maintenance": details.maintenance_entries(focus_day),
         "history": {"dates": dates, "rows": matrix},
+        "recent_runs": recent,
     }
 
 
@@ -134,8 +150,9 @@ def day_detail(date: str) -> dict:
         items = []
         for idx, rec in enumerate(r["steps"]):
             key = _match_key(rec, steps)
-            label = next((s["label"] for s in steps if s["key"] == key), rec["name"])
-            items.append({**_step_view(rec, r, idx), "label": label})
+            cfg = next((s for s in steps if s["key"] == key), None)
+            items.append({**_step_view(rec, r, idx), "label": cfg["label"] if cfg else rec["name"],
+                          "game_process": cfg["game_process"] if cfg else ""})
         target = next((s["label"] for s in steps if r["debug_target"]
                        and r["debug_target"] in (s["display_name"], s["script_name"])), r["debug_target"])
         out.append({"id": r["id"], "start": r["start"], "end": r["end"], "kind": r["kind"],
@@ -157,6 +174,7 @@ def step_detail(run_id: str, idx: int) -> dict:
     end = rec["end"] or dt.datetime.now().strftime("%H:%M:%S")
     return {
         "label": cfg["label"] if cfg else rec["name"],
+        "game_process": game_proc,
         "config_index": cfg["index"] if cfg else None,
         "tool": cfg["tool"] if cfg else "",
         **_step_view(rec, run, idx),

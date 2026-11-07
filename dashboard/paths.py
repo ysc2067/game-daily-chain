@@ -25,18 +25,22 @@ STOP_TASK = "千机链停止"            # 控制台非管理员身份时用它�
 GAMES = {
     "YuanShen.exe": {
         "label": "原神", "tool": "BetterGI",
+        "icon_exe": r"D:\miHoYo Launcher\games\Genshin Impact Game\YuanShen.exe",
         "logs": [{"current": r"D:\BetterGI\log\better-genshin-impact{ymd}.log"}],
     },
     "ZenlessZoneZero.exe": {
         "label": "绝区零", "tool": "ZZZ-OD",
+        "icon_exe": r"D:\miHoYo Launcher\games\ZenlessZoneZero Game\ZenlessZoneZero.exe",
         "logs": [{"current": r"D:\ZZZ-OD\.log\log.txt", "rotated": r"D:\ZZZ-OD\.log\log.txt.{date}"}],
     },
     "StarRail.exe": {
         "label": "星穹铁道", "tool": "三月七",
+        "icon_exe": r"D:\miHoYo Launcher\games\Star Rail Game\StarRail.exe",
         "logs": [{"current": r"D:\download\March7thAssistant_full\March7thAssistant_full\logs\{date}.log"}],
     },
     "Client-Win64-Shipping.exe": {
         "label": "鸣潮", "tool": "ok-ww",
+        "icon_exe": r"D:\Wuthering Waves\Wuthering Waves Game\Wuthering Waves.exe",
         "logs": [
             {"current": r"D:\ok-ww\automation\daily_retry.log"},
             {"current": r"D:\ok-ww\data\apps\ok-ww\working\logs\ok-script.log",
@@ -46,6 +50,7 @@ GAMES = {
     },
     "HTGame.exe": {
         "label": "异环", "tool": "ok-nte",
+        "icon_exe": r"D:\Neverness To Everness\NTELauncher\NTEGame.exe",
         "logs": [
             {"current": r"D:\ok-nte\automation\daily_retry.log"},
             {"current": r"D:\ok-nte\data\apps\ok-nte\working\logs\ok-script.log",
@@ -55,6 +60,7 @@ GAMES = {
     },
     "BH3.exe": {
         "label": "崩坏3", "tool": "mab",
+        "icon_exe": r"D:\miHoYo Launcher\games\Honkai Impact 3rd Game\BH3.exe",
         "logs": [{"current": r"D:\download\Maa_bbb-win-x86_64-v1.13.4\debug\gui.log",
                   "rotated": r"D:\download\Maa_bbb-win-x86_64-v1.13.4\debug\gui.log.{date}"}],
     },
