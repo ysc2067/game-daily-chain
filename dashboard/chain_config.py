@@ -76,12 +76,64 @@ def save_changes(changes: list[dict], path: Path = paths.CHAIN_CONFIG,
             it["run_timeout_seconds"] = minutes * 60
         new_items.append(it)
 
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    shutil.copy2(path, backup_dir / f"{path.stem}-{stamp}.yml")
+    save_items(new_items, path, backup_dir)
+    return list_steps(path)
 
+
+# ---------------- 完整编辑（控制台的脚本链页） ----------------
+CHECK_DONE = {
+    "game_or_script_closed": "游戏或脚本被关闭",
+    "game_closed": "游戏被关闭",
+    "script_closed": "脚本被关闭",
+}
+KNOWN_GAMES = [(k, v["label"]) for k, v in paths.GAMES.items()]
+MAX_BACKUPS = 30
+
+DEFAULT_ITEM = {
+    "display_name": "", "script_type": "external", "script_path": "", "script_process_name": "",
+    "game_process_name": "", "run_timeout_seconds": 3600, "check_done": "game_or_script_closed",
+    "kill_script_after_done": True, "kill_game_after_done": True, "script_arguments": "",
+    "notify_start": False, "notify_done": False, "notify_log_interval": 0, "enabled": True,
+    "attach_direction": "",
+}
+
+
+def save_items(items: list[dict], path: Path = paths.CHAIN_CONFIG,
+               backup_dir: Path = paths.CONFIG_BACKUP_DIR) -> None:
+    """备份后整体写回（先写临时文件再替换），备份只保留最近 MAX_BACKUPS 份。"""
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    shutil.copy2(path, backup_dir / f"{path.stem}-{stamp}.yml")
+    for old in sorted(backup_dir.glob(f"{path.stem}-*.yml"))[:-MAX_BACKUPS]:
+        old.unlink(missing_ok=True)
     tmp = path.with_suffix(".yml.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        yaml.safe_dump({"script_list": new_items}, f, allow_unicode=True, sort_keys=False)
+        yaml.safe_dump({"script_list": items}, f, allow_unicode=True, sort_keys=False)
     os.replace(tmp, path)
-    return list_steps(path)
+
+
+def invalid_message(item: dict) -> str | None:
+    """与千机链 v1.3.0 的 ScriptConfig.invalid_message 规则一致，不合法时千机链会跳过该项。"""
+    p = item.get("script_path") or ""
+    if item.get("script_type") == "python":
+        if not p:
+            return "Python 脚本路径为空"
+        if not Path(p).exists():
+            return f"Python 脚本不存在：{p}"
+        return None
+    if not p:
+        return "脚本路径为空"
+    if not Path(p).exists():
+        return f"脚本路径不存在：{p}"
+    cd = item.get("check_done") or ""
+    if cd not in CHECK_DONE:
+        return "请选择完成判断方式"
+    if (cd in ("game_or_script_closed", "game_closed") or item.get("kill_game_after_done")) \
+            and not item.get("game_process_name"):
+        return "游戏进程名称为空"
+    if (cd in ("game_or_script_closed", "script_closed") or item.get("kill_script_after_done")) \
+            and not item.get("script_process_name"):
+        return "脚本进程名称为空"
+    if int(item.get("run_timeout_seconds") or 0) <= 0:
+        return "运行超时时间必须大于 0"
+    return None

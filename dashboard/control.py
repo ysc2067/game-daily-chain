@@ -63,6 +63,14 @@ def stop() -> str:
     procs = runner_processes()
     if not procs:
         raise RuntimeError("当前没有在运行")
+    if not is_admin():
+        # 调度器以管理员身份运行，普通权限结束不了，交给"千机链停止"计划任务
+        _schtasks_run(paths.STOP_TASK)
+        for _ in range(20):
+            time.sleep(0.5)
+            if not runner_alive():
+                return "已停止运行"
+        raise RuntimeError("已发出停止指令，但调度器还没退出")
     victims = []
     for p in procs:
         try:

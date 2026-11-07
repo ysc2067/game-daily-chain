@@ -1,7 +1,9 @@
-"""看板依赖的所有外部路径，集中在这里。"""
+"""控制台依赖的所有外部路径，集中在这里。"""
+import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+# 打包成 exe 后 __file__ 在临时解压目录里，数据仍固定放在项目目录
+ROOT = Path(r"D:\script-chain-dashboard") if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 STATIC_DIR = ROOT / "static"
 CONFIG_BACKUP_DIR = ROOT / "config_backups"
@@ -15,8 +17,8 @@ LOG_DIR = CHAINER_DIR / ".log"
 RUNNER_LOG_PREFIX = "script_chainer_runner.log"
 MAINTENANCE_LOG = LOG_DIR / "chain_cleanup.log"
 SCHEDULED_TASK = "启动"            # 每天 04:01 的完整运行（原有任务）
-STEP_TASK = "千机链单独运行"        # 看板"单独重跑"用，读取 data/run_step_request.json
-DASHBOARD_TASK = "千机链看板"       # 登录时启动看板服务
+STEP_TASK = "千机链单独运行"        # 控制台"单独运行"用，读取 data/run_step_request.json
+STOP_TASK = "千机链停止"            # 控制台非管理员身份时用它结束调度器进程树
 
 # 各游戏：显示名、工具名、工具日志（{date} 为 YYYY-MM-DD，{ymd} 为 YYYYMMDD；
 # current 为当天正在写的日志，rotated 为轮转后的历史日志）、截图目录

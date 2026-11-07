@@ -150,13 +150,16 @@ def parse(text: str, date: str, runner_alive: bool = False) -> list[dict]:
             continue
         hh, mm, ss, _ms, _level, msg = m.groups()
         t = f"{hh}:{mm}:{ss}"
-        last_time = t
+        prev_time, last_time = last_time, t
 
         if "runner log file:" in msg:
             if run is not None:
-                close_step(t)
+                # 上一轮没有正常结束（被关闭/断电），结束时间取它最后一条日志的时间
+                if step is not None and not step.closed and not step.timeout:
+                    step.reason = "运行被中途停止"
+                close_step(prev_time)
                 if not run.end:
-                    run.end = t
+                    run.end = prev_time
             run = Run(id=f"{date.replace('-', '')}-{hh}{mm}{ss}", date=date, start=t)
             runs.append(run)
             continue

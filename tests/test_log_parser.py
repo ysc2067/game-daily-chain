@@ -106,6 +106,16 @@ class ParseTests(unittest.TestCase):
         self.assertTrue(alive["running"])
         self.assertEqual(alive["steps"][0]["status"], "running")
 
+    def test_interrupted_run_ends_at_its_last_line(self):
+        text = (HEAD + L("19:44:26", "脚本进程启动成功 D:\\m7\\March7th Launcher.exe")
+                + L("19:44:27", "正在运行 崩坏：星穹铁道")
+                + "[20:12:00.000] [runner_logging.py 51] [INFO]: runner log file: x\n"
+                + L("20:12:01", "已完成全部脚本"))
+        first = lp.parse(text, "2026-11-07")[0]
+        self.assertEqual(first["end"], "19:44:27")
+        self.assertEqual(first["steps"][0]["status"], "interrupted")
+        self.assertEqual(first["steps"][0]["reason"], "运行被中途停止")
+
     def test_multiple_runs_split(self):
         text = (HEAD + L("04:01:04", "已完成全部脚本")
                 + "[10:06:35.000] [runner_logging.py 51] [INFO]: runner log file: x\n"

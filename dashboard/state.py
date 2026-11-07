@@ -136,8 +136,10 @@ def day_detail(date: str) -> dict:
             key = _match_key(rec, steps)
             label = next((s["label"] for s in steps if s["key"] == key), rec["name"])
             items.append({**_step_view(rec, r, idx), "label": label})
+        target = next((s["label"] for s in steps if r["debug_target"]
+                       and r["debug_target"] in (s["display_name"], s["script_name"])), r["debug_target"])
         out.append({"id": r["id"], "start": r["start"], "end": r["end"], "kind": r["kind"],
-                    "debug_target": r["debug_target"], "finished": r["finished"], "running": r["running"],
+                    "debug_target": target, "finished": r["finished"], "running": r["running"],
                     "steps": items})
     return {"date": date, "runs": out, "maintenance": details.maintenance_entries(date)}
 
