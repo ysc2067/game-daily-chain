@@ -16,7 +16,7 @@ CHAIN_CONFIG = CHAINER_DIR / "config" / "script_chain" / f"{CHAIN_NAME}.yml"
 LOG_DIR = CHAINER_DIR / ".log"
 RUNNER_LOG_PREFIX = "script_chainer_runner.log"
 MAINTENANCE_LOG = LOG_DIR / "chain_cleanup.log"
-SCHEDULED_TASK = "启动"            # 每天 04:01 的完整运行（原有任务）
+SCHEDULED_TASK = "启动"            # 每天 05:01 的完整运行（原有任务；异环 05:00 才刷新，2026-11-08 从 04:01 改来）
 STEP_TASK = "千机链单独运行"        # 控制台"单独运行"用，读取 data/run_step_request.json
 STOP_TASK = "千机链停止"            # 控制台非管理员身份时用它结束调度器进程树
 
