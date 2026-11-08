@@ -26,10 +26,25 @@ def main() -> int:
     if time.time() - float(req.get("requested_at", 0)) > 120:
         return 2
     index = int(req["index"])
-    return subprocess.run(
-        [str(paths.RUNNER_EXE), "--chain", paths.CHAIN_NAME, "--debug-index", str(index)],
-        cwd=str(paths.CHAINER_DIR),
-    ).returncode
+    pc = _pc_prepare()
+    if pc:  # 和完整运行一样：静音 + 隐藏 Afterburner 监测，跑完恢复声音
+        pc["prepare"](print)
+    try:
+        return subprocess.run(
+            [str(paths.RUNNER_EXE), "--chain", paths.CHAIN_NAME, "--debug-index", str(index)],
+            cwd=str(paths.CHAINER_DIR),
+        ).returncode
+    finally:
+        if pc:
+            pc["restore"](print)
+
+
+def _pc_prepare():
+    import runpy
+    try:
+        return runpy.run_path(str(paths.CHAINER_DIR / "config" / "script_chain" / "scripts" / "pc_prepare.py"))
+    except Exception:  # 准备脚本出问题不影响单独运行
+        return None
 
 
 if __name__ == "__main__":

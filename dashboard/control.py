@@ -69,6 +69,7 @@ def stop() -> str:
         for _ in range(20):
             time.sleep(0.5)
             if not runner_alive():
+                _restore_sound()
                 return "已停止运行"
         raise RuntimeError("已发出停止指令，但调度器还没退出")
     victims = []
@@ -84,7 +85,18 @@ def stop() -> str:
         except psutil.Error:
             pass
     psutil.wait_procs(victims, timeout=10)
+    _restore_sound()
     return "已停止运行"
+
+
+def _restore_sound() -> None:
+    """中途停止时走不到链末尾的"收尾：恢复声音"，在这里补上。"""
+    import runpy
+    try:
+        runpy.run_path(str(paths.CHAINER_DIR / "config" / "script_chain" / "scripts" / "pc_prepare.py"))["restore"](
+            lambda _m: None)
+    except Exception:
+        pass
 
 
 def next_run() -> str:
