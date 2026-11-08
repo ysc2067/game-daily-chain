@@ -185,11 +185,9 @@ class TodayPage(Page):
             elif "清理残留进程" in t or "开跑前检查" in t:
                 latest["残留进程"] = (t.split("：", 1)[-1], "fix" if "清理残留进程：" in t else "ok")
             elif t.startswith("系统已静音") or t.startswith("静音失败"):
-                latest["静音"] = ("已静音，跑完恢复" if t.startswith("系统已静音") else t, "ok" if t.startswith("系统已静音") else "bad")
+                latest["静音"] = ("已静音" if t.startswith("系统已静音") else t, "ok" if t.startswith("系统已静音") else "bad")
             elif "PageDown" in t:
                 latest["性能监测"] = ("已按 PageDown 隐藏" if t.startswith("已按") else t, "ok" if t.startswith("已按") else "bad")
-            elif "恢复声音" in t or "保持静音" in t:
-                latest["静音"] = (t, "bad" if "失败" in t else "ok")
         _clear(self.maint)
         if not latest:
             self.maint.addWidget(_muted(CaptionLabel("这天没有开跑前检查记录")))
