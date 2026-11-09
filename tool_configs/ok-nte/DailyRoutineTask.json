@@ -1,0 +1,38 @@
+{
+  "Routine Items": [
+    {
+      "id": "daily_anomaly",
+      "enabled": true
+    },
+    {
+      "id": "coffee",
+      "enabled": true
+    },
+    {
+      "id": "daily_anomaly_hunter",
+      "enabled": false
+    },
+    {
+      "id": "cinema_date",
+      "enabled": false
+    },
+    {
+      "id": "fountain",
+      "enabled": false
+    },
+    {
+      "id": "furniture",
+      "enabled": false
+    },
+    {
+      "id": "gift",
+      "enabled": true
+    },
+    {
+      "id": "daily_claim",
+      "enabled": true
+    }
+  ],
+  "存在失败时发送 BOT 通知": true,
+  "Exit After Task": true
+}

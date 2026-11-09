@@ -1,0 +1,31 @@
+{
+  "instrument": "piano",
+  "pitch": 0,
+  "auto_pitch": false,
+  "smart_remap": true,
+  "play_mode": 1,
+  "speed_percent": 100,
+  "schedule_enabled": false,
+  "schedule_time": "00:00",
+  "bounds_36": [
+    0.103,
+    0.654,
+    0.903,
+    0.919
+  ],
+  "bounds_guitar_36": [
+    0.103,
+    0.654,
+    0.903,
+    0.919
+  ],
+  "collapsed_sections": {
+    "playback_settings": false,
+    "track_selection": false,
+    "pitch_analysis": false,
+    "key_config": false,
+    "calibration_tools": false
+  },
+  "track_selection": {},
+  "song_analysis_settings": {}
+}

@@ -11,7 +11,7 @@ BetterGI 一直等"进入主界面"，没有任何日志，直到千机链 60 �
 - 单次运行有上限，防止中途卡死。
 
 由千机链以外部脚本方式运行：用 ok-ww 的 pythonw 改名副本 bgi-daily.exe（进程名唯一），
-参数 `-I <本文件>`。运行记录写 D:\\BetterGI\\automation\\bgi_retry.log，截图同目录。
+参数 `-I <本文件>`。运行记录写 {{BGI|\\}}\\automation\\bgi_retry.log，截图同目录。
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from pathlib import Path
 
 import psutil
 
-BGI_DIR = Path(r"D:\BetterGI")
+BGI_DIR = Path(r"{{BGI}}")
 BGI_EXE = BGI_DIR / "BetterGI.exe"
 BGI_ARGS = ["startOneDragon"]
 GAME_NAME = "yuanshen.exe"

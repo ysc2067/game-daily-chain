@@ -24,7 +24,7 @@ from pathlib import Path
 
 import psutil
 
-INSTALL_ROOT = Path(__file__).resolve().parent.parent  # D:\ok-ww 或 D:\ok-nte
+INSTALL_ROOT = Path(__file__).resolve().parent.parent  # {{OK_WW}} 或 {{OK_NTE}}
 APP_NAME = INSTALL_ROOT.name
 APP_ROOT = INSTALL_ROOT / "data" / "apps" / APP_NAME
 PYTHONW = APP_ROOT / "python" / "pythonw.exe"
@@ -40,7 +40,7 @@ PROFILES = {
     "ok-ww": {
         "label": "鸣潮",
         "task": "1",
-        "game_dirs": [r"D:\Wuthering Waves"],
+        "game_dirs": [r"{{GAME_WW}}"],
         "attempts": 2,
         "attempt_timeout": 30 * 60,
         "stuck_mark": None,
@@ -50,12 +50,12 @@ PROFILES = {
     "ok-nte": {
         "label": "异环",
         "task": "2",
-        "game_dirs": [r"D:\Neverness To Everness"],
+        "game_dirs": [r"{{GAME_NTE}}"],
         "attempts": 2,
         "attempt_timeout": 30 * 60,
         # ok-nte 找不到启动器按钮时每 2 分钟打一次这行，连续 4 次（约 8 分钟）视为卡死
         "stuck_mark": ("click start game timeout", 4),
-        "launcher_log": r"D:\Neverness To Everness\NTELauncher\UserData\Log\NTEGame.log",
+        "launcher_log": r"{{GAME_NTE}}\NTELauncher\UserData\Log\NTEGame.log",
         # 异环每天 05:00 刷新（不是 04:00）。05:00 前跑，游戏里还是前一天：
         # 活跃度已满，ok-nte 会判定"已达标"全部跳过（2026-11-08 04:22 实际发生过）
         "reset_hour": 5,

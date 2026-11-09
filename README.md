@@ -12,11 +12,15 @@
 |---|---|
 | `console/`、`dashboard/`、`console_app.py` | 千机链控制台（PySide6 + PySide6-Fluent-Widgets），`build_exe.ps1` 打包为单文件 exe |
 | `run_step_task.py` | 计划任务"千机链单独运行"的入口 |
-| `chain/script_chain/01.yml` | 千机链脚本链配置（实际位置 `…\OneDragon-ScriptChainer-v1.3.0\config\script_chain\`） |
+| `machine.json` | **本机各工具/游戏的安装位置**。换电脑只改这里 |
+| `chain/script_chain/01.yml` | 千机链脚本链配置（模板，实际位置 `<CHAINER>\config\script_chain\`） |
 | `chain/script_chain/scripts/` | 链里的 Python 步骤与包装器（见下） |
-| `chain/ok_automation/` | 鸣潮 / 异环的包装器（实际位置 `D:\ok-ww\automation`、`D:\ok-nte\automation`，两边同一份） |
-| `chain/scheduled_tasks/` | 三个计划任务的导出 XML |
-| `tools/sync_chain.py` | 原位置 ⇄ 仓库 同步工具 |
+| `chain/ok_automation/` | 鸣潮 / 异环的包装器（实际位置 `<OK_WW>\automation`、`<OK_NTE>\automation`，两边同一份） |
+| `chain/scheduled_tasks/` | 三个计划任务的导出 XML（模板） |
+| `tool_configs/` | 各工具的任务设置备份（已剔除账号文件，清空了推送密钥等，见 `REDACTED.md`） |
+| `tools/sync_chain.py` | 自写脚本：原位置 ⇄ 仓库（路径 ⇄ 占位符） |
+| `tools/tool_configs.py` | 工具设置：本机 ⇄ 仓库 |
+| `AGENTS.md` | 给 agent 的换电脑部署步骤 |
 | `docs/design.md` | 控制台设计说明 |
 | `tests/` | 日志解析与配置读写的单元测试 |
 
@@ -38,9 +42,10 @@
 ## 常用操作
 
 ```powershell
-# 改了原位置的脚本后，同步到仓库再提交
+# 改了原位置的脚本或工具设置后，同步到仓库再提交
 .venv\Scripts\python.exe tools\sync_chain.py
-git add -A; git commit -m "..."
+.venv\Scripts\python.exe tools\tool_configs.py
+git add -A; git commit -m "..."; git push
 
 # 检查仓库副本与正在运行的脚本是否一致
 .venv\Scripts\python.exe tools\sync_chain.py --check
@@ -50,16 +55,11 @@ git add -A; git commit -m "..."
 .\build_exe.ps1
 ```
 
-## 重装系统后恢复
+## 换电脑 / 重装系统
 
-1. 按原路径装好下面的第三方工具和游戏。
-2. `uv venv` 建 `.venv` 并安装 `PySide6 PySide6-Fluent-Widgets psutil pyyaml pyinstaller`。
-3. `.venv\Scripts\python.exe tools\sync_chain.py --restore` 把脚本放回原位置。
-4. 导入计划任务：`schtasks /create /tn 启动 /xml chain\scheduled_tasks\启动.xml`（另两个同理）。
-5. 复制改名的 python 启动程序（第 ② 步也会自动补）：在 `D:\ok-ww\data\apps\ok-ww\python` 下把
-   `pythonw.exe` 复制为 `ok-ww-daily.exe` 和 `bgi-daily.exe`，ok-nte 同理复制为 `ok-nte-daily.exe`。
-6. `setx VGAMEPAD_SKIP_VIGEMBUS_INSTALL true`（否则 ZZZ-OD 装 vgamepad 时会弹驱动安装向导卡住）。
-7. `.\build_exe.ps1` 打包控制台。
+仓库里的脚本和设置都是**模板**：本机路径写成 `{{OK_WW}}` 这类占位符，取值在 `machine.json`。
+新电脑上让 agent 读 [AGENTS.md](AGENTS.md) 按步骤部署即可；用户需要自己做的只有：
+装游戏并各登录一次、确认安装位置、在 Afterburner 里把 PageDown 设为"隐藏 OSD"。
 
 ## 用到的第三方工具（不在本仓库，各自遵循其许可证）
 

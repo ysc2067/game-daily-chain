@@ -1,0 +1,16 @@
+{
+  "Enable MCP Server": false,
+  "Auto Start Game When App Starts": false,
+  "Minimize Window to System Tray when Closing": true,
+  "Mute Game while in Background": true,
+  "Auto Resize Game Window": true,
+  "Exit App when Game Exits": true,
+  "Use DirectML": "Yes",
+  "Trigger Interval": 4,
+  "Start/Stop": "F9",
+  "Kill Launcher After Start": true,
+  "Launch with DX11": false,
+  "Enable Blur": false,
+  "Blur Algorithm": "Inpaint",
+  "Blur Interval": 1
+}

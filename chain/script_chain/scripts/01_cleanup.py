@@ -15,13 +15,13 @@ KILL_NAMES = {
     "ok-ww-daily.exe", "ok-nte-daily.exe", "bgi-daily.exe",
 }
 KILL_DIRS = [
-    r"D:\Wuthering Waves",            # 鸣潮游戏与启动器
-    r"D:\Neverness To Everness",      # 异环游戏与启动器
-    r"D:\ok-ww\data\apps\ok-ww\python",
-    r"D:\ok-nte\data\apps\ok-nte\python",
-    r"D:\ZZZ-OD\.venv",               # 绝区零一条龙的 python
+    r"{{GAME_WW}}",            # 鸣潮游戏与启动器
+    r"{{GAME_NTE}}",      # 异环游戏与启动器
+    r"{{OK_WW}}\data\apps\ok-ww\python",
+    r"{{OK_NTE}}\data\apps\ok-nte\python",
+    r"{{ZZZ_OD}}\.venv",               # 绝区零一条龙的 python
 ]
-KILL_EXES = [r"D:\ZZZ-OD\OneDragon-Launcher.exe"]
+KILL_EXES = [r"{{ZZZ_OD}}\OneDragon-Launcher.exe"]
 
 
 def _norm(p):
@@ -41,7 +41,7 @@ def _should_kill(info):
     return any(exe.startswith(_norm(d) + os.sep) for d in KILL_DIRS)
 
 
-_LOG = r"D:\download\OneDragon-ScriptChainer-v1.3.0\.log\chain_cleanup.log"
+_LOG = r"{{CHAINER}}\.log\chain_cleanup.log"
 
 
 def say(msg):
@@ -78,6 +78,6 @@ else:
 # 跑完不恢复声音（用户自己开）。实测静音不影响 ok-nte 按进程抓游戏声音判断闪避。
 import runpy as _runpy
 try:
-    _runpy.run_path(r"D:\download\OneDragon-ScriptChainer-v1.3.0\config\script_chain\scripts\pc_prepare.py")["prepare"](say)
+    _runpy.run_path(r"{{CHAINER}}\config\script_chain\scripts\pc_prepare.py")["prepare"](say)
 except Exception as _e:
     say(f"开跑前准备失败（忽略，继续）：{_e!r}")

@@ -18,10 +18,10 @@ import urllib.request
 
 import psutil
 
-SCRIPTS = r"D:\download\OneDragon-ScriptChainer-v1.3.0\config\script_chain\scripts"
-LOG = r"D:\download\OneDragon-ScriptChainer-v1.3.0\.log\chain_cleanup.log"
+SCRIPTS = r"{{CHAINER}}\config\script_chain\scripts"
+LOG = r"{{CHAINER}}\.log\chain_cleanup.log"
 
-M7_DIR = r"D:\download\March7thAssistant_full\March7thAssistant_full"
+M7_DIR = r"{{M7}}"
 M7_UPDATER = os.path.join(M7_DIR, "March7th Updater.exe")
 M7_VERSION = os.path.join(M7_DIR, "assets", "config", "version.txt")
 M7_TIMEOUT = 20 * 60          # 正常约 2 分钟
@@ -43,11 +43,14 @@ def update_ok_apps():
     mod["update_all"](say)
 
 
+OK_ROOTS = {"ok-ww": r"{{OK_WW}}", "ok-nte": r"{{OK_NTE}}"}  # 换电脑时由仓库 machine.json 渲染
+
+
 def heal_daily_exes():
     """ok 的 python 目录被更新或重装后，补回链里用的改名 pythonw。"""
     # bgi-daily.exe：原神包装器 bgi_retry.py 借用 ok-ww 的 python（2026-11-09 加）
     for app, exe_name in (("ok-ww", "ok-ww-daily.exe"), ("ok-nte", "ok-nte-daily.exe"), ("ok-ww", "bgi-daily.exe")):
-        py = rf"D:\{app}\data\apps\{app}\python"
+        py = os.path.join(OK_ROOTS[app], "data", "apps", app, "python")
         src = os.path.join(py, "pythonw.exe")
         dst = os.path.join(py, exe_name)
         try:
@@ -168,7 +171,7 @@ heal_daily_exes()
 # mab 自动更新会覆盖资源文件，所以每天在这里检查并重新打补丁；作者改了结构就不再动它。
 def patch_mab_elysia_shop():
     import re
-    path = (r"D:\download\Maa_bbb-win-x86_64-v1.13.4\resource\base\pipeline"
+    path = (r"{{MAB}}\resource\base\pipeline"
             r"\商店\乐土商店\乐土商店.json")
     node = '"乐土每周商店-尝试滑动直到将将商品尽收入眼底"'
     try:

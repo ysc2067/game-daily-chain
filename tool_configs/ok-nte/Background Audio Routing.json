@@ -1,0 +1,6 @@
+{
+  "Enable Background Audio Routing": false,
+  "SoundVolumeCommandLine Path": "",
+  "Background Output Device": "DefaultRenderDevice",
+  "Open SoundVolumeCommandLine Download Page": "Open SoundVolumeCommandLine Download Page"
+}

@@ -1,42 +1,80 @@
-"""把散在各处、实际运行的自写脚本同步到本仓库的 chain/ 目录，便于版本管理。
+"""把散在各处、实际运行的自写脚本同步到本仓库的 chain/ 目录（存为模板），以及反向恢复。
 
-这些脚本必须留在原位置运行（路径写死在千机链配置和计划任务里），仓库里放的是副本：
-改完原位置的脚本后运行一次本工具，再提交。
+这些脚本必须留在原位置运行（路径写死在千机链配置和计划任务里），仓库里放的是**模板**：
+本机路径换成 {{OK_WW}} 这样的占位符，取值见仓库根目录 machine.json。换电脑时只改 machine.json。
 
-    .venv\\Scripts\\python.exe tools\\sync_chain.py           # 原位置 -> 仓库
-    .venv\\Scripts\\python.exe tools\\sync_chain.py --check   # 只列出不一致的文件
-    .venv\\Scripts\\python.exe tools\\sync_chain.py --restore # 仓库 -> 原位置（重装系统后恢复用）
+    .venv\\Scripts\\python.exe tools\\sync_chain.py            # 原位置 -> 仓库（收集 + 导出计划任务）
+    .venv\\Scripts\\python.exe tools\\sync_chain.py --check    # 只列出不一致的文件
+    .venv\\Scripts\\python.exe tools\\sync_chain.py --restore  # 仓库 -> 原位置（按 machine.json 填路径）
+        --force  覆盖已存在且内容不同的文件（默认跳过并提示，避免误覆盖）
 
-只收自己写的文件；第三方工具本体、它们的配置/日志/截图、游戏图标一律不收。
+占位符写法：{{KEY}} 反斜杠路径；{{KEY|/}} 正斜杠路径；{{KEY|\\\\}} 双反斜杠（写在普通字符串里的路径）。
+只收自己写的文件；第三方工具本体、它们的配置/日志/截图、游戏图标一律不收（工具设置见 tool_configs.py）。
 """
 from __future__ import annotations
 
-import filecmp
-import os
+import json
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 CHAIN = REPO / "chain"
-CHAINER = Path(r"D:\download\OneDragon-ScriptChainer-v1.3.0\config\script_chain")
+RENDERED_TASKS = REPO / "build" / "scheduled_tasks"
+MACHINE = json.loads((REPO / "machine.json").read_text(encoding="utf-8"))
+PATH_KEYS = [k for k, v in MACHINE.items() if not k.startswith("_") and k != "USERNAME"]
 
-# (原位置, 仓库内位置)
-FILES = [
-    (CHAINER / "01.yml", "script_chain/01.yml"),
-    *[(CHAINER / "scripts" / n, f"script_chain/scripts/{n}") for n in (
-        "01_cleanup.py", "02_update.py", "ok_auto_update.py", "pc_prepare.py", "bgi_retry.py")],
-    # ok-ww 与 ok-nte 用的是同一份，仓库只存一份，恢复时两边都写
-    (Path(r"D:\ok-ww\automation\daily_retry.py"), "ok_automation/daily_retry.py"),
-    (Path(r"D:\ok-ww\automation\daily_bootstrap.py"), "ok_automation/daily_bootstrap.py"),
-]
-OK_MIRRORS = {"ok_automation/daily_retry.py": Path(r"D:\ok-nte\automation\daily_retry.py"),
-              "ok_automation/daily_bootstrap.py": Path(r"D:\ok-nte\automation\daily_bootstrap.py")}
+
+def M(key: str) -> Path:
+    return Path(MACHINE[key])
+
+
+# (原位置, 仓库内位置)；原位置用 machine.json 拼出
+def file_map() -> list[tuple[Path, str]]:
+    sc = M("CHAINER") / "config" / "script_chain"
+    files = [(sc / "01.yml", "script_chain/01.yml")]
+    files += [(sc / "scripts" / n, f"script_chain/scripts/{n}") for n in (
+        "01_cleanup.py", "02_update.py", "ok_auto_update.py", "pc_prepare.py", "bgi_retry.py")]
+    # ok-ww 与 ok-nte 用同一份，仓库只存一份，恢复时两边都写
+    files += [(M("OK_WW") / "automation" / n, f"ok_automation/{n}") for n in ("daily_retry.py", "daily_bootstrap.py")]
+    return files
+
+
+OK_MIRRORS = {f"ok_automation/{n}": ("OK_NTE", n) for n in ("daily_retry.py", "daily_bootstrap.py")}
 TASKS = ["启动", "千机链单独运行", "千机链停止"]
 
 
+# ---------------- 模板 ----------------
+def _variants(key: str) -> list[tuple[str, str]]:
+    v = MACHINE[key]
+    return [(v.replace("\\", "\\\\"), "{{%s|\\\\}}" % key),
+            (v, "{{%s}}" % key),
+            (v.replace("\\", "/"), "{{%s|/}}" % key)]
+
+
+def templatize(text: str) -> str:
+    pairs = [p for k in PATH_KEYS for p in _variants(k)]
+    pairs.sort(key=lambda p: len(p[0]), reverse=True)  # 长的先换，避免前缀被短路径截走
+    for real, ph in pairs:
+        text = text.replace(real, ph)
+    return re.sub(r"<UserId>[^<]*</UserId>", "<UserId>{{USERNAME}}</UserId>", text)
+
+
+def render(text: str) -> str:
+    def sub(m: re.Match) -> str:
+        key, style = m.group(1), m.group(2)
+        if key not in MACHINE:
+            raise KeyError(f"machine.json 缺少 {key}")
+        v = MACHINE[key]
+        return v.replace("\\", "/") if style == "/" else v.replace("\\", "\\\\") if style == "\\\\" else v
+    return re.sub(r"\{\{([A-Z0-9_]+)(?:\|(/|\\\\))?\}\}", sub, text)
+
+
+LEFTOVER = re.compile(r"(?<![A-Za-z])[D-Z]:[\\/](?!\\)")  # 模板里残留的本机盘符路径（C: 系统路径不算）
+
+
+# ---------------- 计划任务 ----------------
 def export_tasks() -> None:
     out = CHAIN / "scheduled_tasks"
     out.mkdir(parents=True, exist_ok=True)
@@ -45,47 +83,68 @@ def export_tasks() -> None:
         if r.returncode != 0:
             print(f"导出计划任务失败：{name}")
             continue
-        # schtasks 输出 UTF-16；统一存成 UTF-8 便于 diff
         raw = r.stdout
         text = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("mbcs")
         text = text.replace('encoding="UTF-16"', 'encoding="UTF-8"')
-        # 账户 SID 和"计算机名\用户"只对这台机器有效，换成用户名，重装系统后也能导入
-        text = re.sub(r"<UserId>S-1-5-[\d-]+</UserId>", f"<UserId>{os.environ.get('USERNAME', '')}</UserId>", text)
         text = re.sub(r"\s*<Author>[^<]*</Author>", "", text)
-        (out / f"{name}.xml").write_text(text, encoding="utf-8")
+        (out / f"{name}.xml").write_text(templatize(text), encoding="utf-8")
         print(f"已导出计划任务：{name}")
 
 
+def render_tasks() -> None:
+    RENDERED_TASKS.mkdir(parents=True, exist_ok=True)
+    for name in TASKS:
+        src = CHAIN / "scheduled_tasks" / f"{name}.xml"
+        text = render(src.read_text(encoding="utf-8")).replace('encoding="UTF-8"', 'encoding="UTF-16"')
+        (RENDERED_TASKS / f"{name}.xml").write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))  # schtasks 要 UTF-16
+        print(f'已生成 {RENDERED_TASKS / (name + ".xml")}  导入：schtasks /create /tn "{name}" /xml "{RENDERED_TASKS / (name + ".xml")}"')
+
+
+# ---------------- 主流程 ----------------
 def main() -> int:
-    mode = sys.argv[1] if len(sys.argv) > 1 else "--collect"
+    args = set(sys.argv[1:])
+    mode = "--restore" if "--restore" in args else "--check" if "--check" in args else "--collect"
+    force = "--force" in args
     diff = 0
-    for src, rel in FILES:
-        dst = CHAIN / rel
+    for live, rel in file_map():
+        repo_file = CHAIN / rel
         if mode == "--restore":
-            targets = [src] + ([OK_MIRRORS[rel]] if rel in OK_MIRRORS else [])
+            content = render(repo_file.read_text(encoding="utf-8"))
+            targets = [live] + ([M(OK_MIRRORS[rel][0]) / "automation" / OK_MIRRORS[rel][1]] if rel in OK_MIRRORS else [])
             for t in targets:
+                if t.exists() and t.read_text(encoding="utf-8") != content and not force:
+                    print(f"跳过（已存在且内容不同，加 --force 覆盖）：{t}")
+                    continue
                 t.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(dst, t)
+                t.write_text(content, encoding="utf-8")
                 print(f"已恢复 {t}")
             continue
-        if not src.exists():
-            print(f"缺少原文件：{src}")
+        if not live.exists():
+            print(f"缺少原文件：{live}")
             diff += 1
             continue
-        same = dst.exists() and filecmp.cmp(src, dst, shallow=False)
-        if rel in OK_MIRRORS and OK_MIRRORS[rel].exists() and not filecmp.cmp(src, OK_MIRRORS[rel], shallow=False):
-            print(f"注意：ok-ww 与 ok-nte 的 {Path(rel).name} 不一致")
-        if same:
+        tpl = templatize(live.read_text(encoding="utf-8"))
+        for m in LEFTOVER.finditer(tpl):
+            line = tpl[:m.start()].count("\n") + 1
+            print(f"提示：{rel} 第 {line} 行还有本机路径没换成占位符（machine.json 里加一项）")
+            break
+        if rel in OK_MIRRORS:
+            mirror = M(OK_MIRRORS[rel][0]) / "automation" / OK_MIRRORS[rel][1]
+            if mirror.exists() and mirror.read_text(encoding="utf-8") != live.read_text(encoding="utf-8"):
+                print(f"注意：ok-ww 与 ok-nte 的 {Path(rel).name} 不一致")
+        if repo_file.exists() and repo_file.read_text(encoding="utf-8") == tpl:
             continue
         diff += 1
         if mode == "--check":
             print(f"不一致：{rel}")
         else:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
+            repo_file.parent.mkdir(parents=True, exist_ok=True)
+            repo_file.write_text(tpl, encoding="utf-8")
             print(f"已同步：{rel}")
     if mode == "--collect":
         export_tasks()
+    if mode == "--restore":
+        render_tasks()
     if mode == "--check":
         print("全部一致" if diff == 0 else f"{diff} 个文件不一致")
     return 0

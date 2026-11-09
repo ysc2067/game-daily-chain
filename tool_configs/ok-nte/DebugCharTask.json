@@ -1,0 +1,5 @@
+{
+  "char": "builtin:adler",
+  "is_current_char": true,
+  "prefer_char_methods": true
+}

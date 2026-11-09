@@ -26,9 +26,9 @@
   <Triggers />
   <Actions Context="Author">
     <Exec>
-      <Command>D:\script-chain-dashboard\.venv\Scripts\pythonw.exe</Command>
-      <Arguments>"D:\script-chain-dashboard\run_step_task.py"</Arguments>
-      <WorkingDirectory>D:\script-chain-dashboard</WorkingDirectory>
+      <Command>{{REPO}}\.venv\Scripts\pythonw.exe</Command>
+      <Arguments>"{{REPO}}\run_step_task.py"</Arguments>
+      <WorkingDirectory>{{REPO}}</WorkingDirectory>
     </Exec>
   </Actions>
 </Task>

@@ -1,0 +1,6 @@
+flash_classifier_gpu: true
+hollow_zero_event_gpu: true
+lost_void_det_gpu: true
+ocr_gpu: true
+ocr_use_gpu: true
+ocr: ppocrv6

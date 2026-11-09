@@ -32,7 +32,7 @@
   </Triggers>
   <Actions Context="Author">
     <Exec>
-      <Command>"D:\download\OneDragon-ScriptChainer-v1.3.0\OneDragon ScriptChainer Runner.exe"</Command>
+      <Command>"{{CHAINER}}\OneDragon ScriptChainer Runner.exe"</Command>
     </Exec>
   </Actions>
 </Task>

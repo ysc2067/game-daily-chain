@@ -1,14 +1,43 @@
-"""控制台依赖的所有外部路径，集中在这里。"""
+"""控制台依赖的所有外部路径，集中在这里。各工具/游戏的位置读仓库根目录 machine.json。"""
+import json
 import sys
 from pathlib import Path
 
-# 打包成 exe 后 __file__ 在临时解压目录里，数据仍固定放在项目目录
-ROOT = Path(r"D:\script-chain-dashboard") if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+
+def _find_root() -> Path:
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).resolve().parent.parent
+    # 打包后 __file__ 在临时解压目录里；exe 放在 <仓库>\dist 下，数据仍放仓库目录
+    here = Path(sys.executable).resolve().parent.parent
+    return here if (here / "machine.json").exists() else Path(r"D:\script-chain-dashboard")
+
+
+ROOT = _find_root()
+try:
+    _MACHINE = json.loads((ROOT / "machine.json").read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    _MACHINE = {}
+
+
+def _m(key: str, default: str) -> str:
+    return _MACHINE.get(key) or default
+
+
+CHAINER_DIR = Path(_m("CHAINER", r"D:\download\OneDragon-ScriptChainer-v1.3.0"))
+_BGI = _m("BGI", r"D:\BetterGI")
+_ZZZ = _m("ZZZ_OD", r"D:\ZZZ-OD")
+_M7 = _m("M7", r"D:\download\March7thAssistant_full\March7thAssistant_full")
+_MAB = _m("MAB", r"D:\download\Maa_bbb-win-x86_64-v1.13.4")
+_OK_WW = _m("OK_WW", r"D:\ok-ww")
+_OK_NTE = _m("OK_NTE", r"D:\ok-nte")
+_MHY = _m("GAME_MIHOYO", r"D:\miHoYo Launcher\games")
+_WW = _m("GAME_WW", r"D:\Wuthering Waves")
+_NTE = _m("GAME_NTE", r"D:\Neverness To Everness")
+
 DATA_DIR = ROOT / "data"
 STATIC_DIR = ROOT / "static"
 CONFIG_BACKUP_DIR = ROOT / "config_backups"
 
-CHAINER_DIR = Path(r"D:\download\OneDragon-ScriptChainer-v1.3.0")
 RUNNER_EXE = CHAINER_DIR / "OneDragon ScriptChainer Runner.exe"
 RUNNER_PROCESS_NAME = "OneDragon ScriptChainer Runner.exe"
 CHAIN_NAME = "01"
@@ -25,46 +54,47 @@ STOP_TASK = "千机链停止"            # 控制台非管理员身份时用它�
 GAMES = {
     "YuanShen.exe": {
         "label": "原神", "tool": "BetterGI",
-        "icon_exe": r"D:\miHoYo Launcher\games\Genshin Impact Game\YuanShen.exe",
-        "logs": [{"current": r"D:\BetterGI\log\better-genshin-impact{ymd}.log"}],
+        "icon_exe": _MHY + r"\Genshin Impact Game\YuanShen.exe",
+        "logs": [{"current": _BGI + r"\log\better-genshin-impact{ymd}.log"},
+                 {"current": _BGI + r"\automation\bgi_retry.log"}],
     },
     "ZenlessZoneZero.exe": {
         "label": "绝区零", "tool": "ZZZ-OD",
-        "icon_exe": r"D:\miHoYo Launcher\games\ZenlessZoneZero Game\ZenlessZoneZero.exe",
-        "logs": [{"current": r"D:\ZZZ-OD\.log\log.txt", "rotated": r"D:\ZZZ-OD\.log\log.txt.{date}"}],
+        "icon_exe": _MHY + r"\ZenlessZoneZero Game\ZenlessZoneZero.exe",
+        "logs": [{"current": _ZZZ + r"\.log\log.txt", "rotated": _ZZZ + r"\.log\log.txt.{date}"}],
     },
     "StarRail.exe": {
         "label": "星穹铁道", "tool": "三月七",
-        "icon_exe": r"D:\miHoYo Launcher\games\Star Rail Game\StarRail.exe",
-        "logs": [{"current": r"D:\download\March7thAssistant_full\March7thAssistant_full\logs\{date}.log"}],
+        "icon_exe": _MHY + r"\Star Rail Game\StarRail.exe",
+        "logs": [{"current": _M7 + r"\logs\{date}.log"}],
     },
     "Client-Win64-Shipping.exe": {
         "label": "鸣潮", "tool": "ok-ww",
-        "icon_exe": r"D:\Wuthering Waves\Wuthering Waves Game\Wuthering Waves.exe",
+        "icon_exe": _WW + r"\Wuthering Waves Game\Wuthering Waves.exe",
         "logs": [
-            {"current": r"D:\ok-ww\automation\daily_retry.log"},
-            {"current": r"D:\ok-ww\data\apps\ok-ww\working\logs\ok-script.log",
-             "rotated": r"D:\ok-ww\data\apps\ok-ww\working\logs\ok-script.{date}.log"},
+            {"current": _OK_WW + r"\automation\daily_retry.log"},
+            {"current": _OK_WW + r"\data\apps\ok-ww\working\logs\ok-script.log",
+             "rotated": _OK_WW + r"\data\apps\ok-ww\working\logs\ok-script.{date}.log"},
         ],
-        "screenshots": r"D:\ok-ww\data\apps\ok-ww\working\screenshots",
+        "screenshots": _OK_WW + r"\data\apps\ok-ww\working\screenshots",
     },
     "HTGame.exe": {
         "label": "异环", "tool": "ok-nte",
-        "icon_exe": r"D:\Neverness To Everness\NTELauncher\NTEGame.exe",
+        "icon_exe": _NTE + r"\NTELauncher\NTEGame.exe",
         "logs": [
-            {"current": r"D:\ok-nte\automation\daily_retry.log"},
-            {"current": r"D:\ok-nte\data\apps\ok-nte\working\logs\ok-script.log",
-             "rotated": r"D:\ok-nte\data\apps\ok-nte\working\logs\ok-script.{date}.log"},
+            {"current": _OK_NTE + r"\automation\daily_retry.log"},
+            {"current": _OK_NTE + r"\data\apps\ok-nte\working\logs\ok-script.log",
+             "rotated": _OK_NTE + r"\data\apps\ok-nte\working\logs\ok-script.{date}.log"},
         ],
-        "screenshots": r"D:\ok-nte\data\apps\ok-nte\working\screenshots",
+        "screenshots": _OK_NTE + r"\data\apps\ok-nte\working\screenshots",
     },
     "BH3.exe": {
         "label": "崩坏3", "tool": "mab",
-        "icon_exe": r"D:\miHoYo Launcher\games\Honkai Impact 3rd Game\BH3.exe",
-        "logs": [{"current": r"D:\download\Maa_bbb-win-x86_64-v1.13.4\debug\gui.log",
-                  "rotated": r"D:\download\Maa_bbb-win-x86_64-v1.13.4\debug\gui.log.{date}"}],
+        "icon_exe": _MHY + r"\Honkai Impact 3rd Game\BH3.exe",
+        "logs": [{"current": _MAB + r"\debug\gui.log",
+                  "rotated": _MAB + r"\debug\gui.log.{date}"}],
     },
 }
 
-# /api/file 只允许读这些目录下的图片
+# 只允许读这些目录下的图片
 ALLOWED_FILE_DIRS = [Path(g["screenshots"]) for g in GAMES.values() if "screenshots" in g]

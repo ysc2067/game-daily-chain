@@ -70,19 +70,23 @@ def _norm_req(path: Path) -> list[str]:
     return sorted(lines)
 
 
+# ok 应用安装位置（换电脑时由仓库 machine.json 渲染）
+OK_ROOTS = {"ok-ww": r"{{OK_WW}}", "ok-nte": r"{{OK_NTE}}"}
+
+
 class OkUpdater:
     def __init__(self, app: str, say):
         self.app = app
         self.say = lambda msg: say(f"[{app} 自动更新] {msg}")
-        self.app_root = Path(rf"D:\{app}\data\apps\{app}")
+        self.app_root = Path(OK_ROOTS[app]) / "data" / "apps" / app
         self.repo = self.app_root / "repo"
         self.working = self.app_root / "working"
         self.python = self.app_root / "python"
         self.python_new = self.app_root / "python.new"
         self.python_prev = self.app_root / "python.prev"
         self.app_json = self.app_root / "app.json"
-        self.state_path = Path(rf"D:\{app}\automation\auto_update_state.json")
-        self.result_path = Path(rf"D:\{app}\automation\last_result.json")
+        self.state_path = Path(OK_ROOTS[app]) / "automation" / "auto_update_state.json"
+        self.result_path = Path(OK_ROOTS[app]) / "automation" / "last_result.json"
         self.staging_root = self.app_root / "update_staging"
         self.git = _git_exe()
 

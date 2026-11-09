@@ -1,0 +1,48 @@
+{
+  "计划任务": [
+    {
+      "id": "daily_anomaly",
+      "enabled": true
+    },
+    {
+      "id": "daily_anomaly_hunter",
+      "enabled": false
+    },
+    {
+      "id": "coffee",
+      "enabled": false
+    },
+    {
+      "id": "daily_claim",
+      "enabled": true
+    },
+    {
+      "id": "cinema_date",
+      "enabled": false
+    },
+    {
+      "id": "fountain",
+      "enabled": false
+    },
+    {
+      "id": "furniture",
+      "enabled": false
+    },
+    {
+      "id": "gift",
+      "enabled": false
+    }
+  ],
+  "任务设置": {
+    "daily_anomaly": {
+      "目标消耗体力": 180,
+      "任务类型": "空幕",
+      "具体奖励目标": "角色经验",
+      "异能材料序号": 1,
+      "弧盘材料序号": 1,
+      "空幕序号": 1,
+      "循环模式": "停用",
+      "循环序列": []
+    }
+  }
+}

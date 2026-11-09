@@ -1,0 +1,6 @@
+debug_operation_repeat: true
+auto_battle_config: 全配队通用
+auto_ultimate_enabled: false
+dodge_assistant_config: 切换角色-下一个
+background_mode: false
+screenshot_interval: 0.05
