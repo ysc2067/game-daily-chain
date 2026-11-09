@@ -4,6 +4,7 @@
 不会把正在运行的游戏一起结束（2026-11-07 曾因此中断过一次单独运行）。
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -32,7 +33,20 @@ def main() -> int:
     return subprocess.run(
         [str(paths.RUNNER_EXE), "--chain", paths.CHAIN_NAME, "--debug-index", str(index)],
         cwd=str(paths.CHAINER_DIR),
+        env=_clean_env(),
     ).returncode
+
+
+def _clean_env() -> dict:
+    """去掉本 venv 的 Python 留下的变量，不让它们传给各游戏工具。
+
+    venv 的 python.exe 会设置 __PYVENV_LAUNCHER__；绝区零一条龙的 Python 3.11 继承后
+    会按这个路径找 pyvenv.cfg，误加载本环境 3.13 的标准库而崩溃（2026-11-09 单独运行绝区零即如此）。
+    """
+    env = dict(os.environ)
+    for k in ("__PYVENV_LAUNCHER__", "VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE"):
+        env.pop(k, None)
+    return env
 
 
 def _pc_prepare():
