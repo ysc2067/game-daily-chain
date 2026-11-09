@@ -1,0 +1,286 @@
+"""千机链调用的 OK 系列日常包装器：单次超时 + 失败自动重试。
+
+千机链只会按进程名判断脚本是否结束，且失败不会重试。本脚本作为千机链的
+"脚本进程"运行（用改名后的 pythonw：ok-ww-daily.exe / ok-nte-daily.exe），
+内部启动 daily_bootstrap.py，并根据 ok 日志判断是否真正完成：
+
+- 日志出现 "Successfully Executed Task" 视为成功；
+- 子进程提前退出（如鸣潮更新后游戏重启导致 ok 退出）视为失败，清理后重试；
+- 单次运行超时，或异环启动器长时间找不到"开始游戏"按钮，视为卡死，清理后重试；
+- 异环启动器正在下载游戏更新时不判卡死，等下载完成后重启启动器再试。
+
+每次尝试前后都会清理本游戏安装目录下的残留进程（游戏、启动器）。
+运行记录追加写入同目录的 daily_retry.log。
+"""
+from __future__ import annotations
+
+import datetime
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import psutil
+
+INSTALL_ROOT = Path(__file__).resolve().parent.parent  # D:\ok-ww 或 D:\ok-nte
+APP_NAME = INSTALL_ROOT.name
+APP_ROOT = INSTALL_ROOT / "data" / "apps" / APP_NAME
+PYTHONW = APP_ROOT / "python" / "pythonw.exe"
+BOOTSTRAP = INSTALL_ROOT / "automation" / "daily_bootstrap.py"
+OK_LOG = APP_ROOT / "working" / "logs" / "ok-script.log"
+RUN_LOG = INSTALL_ROOT / "automation" / "daily_retry.log"
+
+SUCCESS_MARK = "Successfully Executed Task"
+# ok-nte 结束时的汇总行，供看板区分"完成"和"部分失败"
+STATS_RE = re.compile(r"成功 \d+ 项 \| 失败 \d+ 项(?: \| 跳过 \d+ 项)?")
+
+PROFILES = {
+    "ok-ww": {
+        "label": "鸣潮",
+        "task": "1",
+        "game_dirs": [r"D:\Wuthering Waves"],
+        "attempts": 2,
+        "attempt_timeout": 30 * 60,
+        "stuck_mark": None,
+        "launcher_log": None,
+        "reset_hour": 4,  # 鸣潮每天 04:00 刷新
+    },
+    "ok-nte": {
+        "label": "异环",
+        "task": "2",
+        "game_dirs": [r"D:\Neverness To Everness"],
+        "attempts": 2,
+        "attempt_timeout": 30 * 60,
+        # ok-nte 找不到启动器按钮时每 2 分钟打一次这行，连续 4 次（约 8 分钟）视为卡死
+        "stuck_mark": ("click start game timeout", 4),
+        "launcher_log": r"D:\Neverness To Everness\NTELauncher\UserData\Log\NTEGame.log",
+        # 异环每天 05:00 刷新（不是 04:00）。05:00 前跑，游戏里还是前一天：
+        # 活跃度已满，ok-nte 会判定"已达标"全部跳过（2026-11-08 04:22 实际发生过）
+        "reset_hour": 5,
+    },
+}
+RESET_MARGIN = 2 * 60  # 刷新后再等 2 分钟，避开服务器刷新瞬间
+RESET_WAIT_MAX = 70 * 60  # 只在刷新前 70 分钟内等待；更早说明是有意的手动运行，不拦
+PROFILE = PROFILES[APP_NAME]
+# 整个包装器的硬上限（含等待游戏更新下载），必须小于千机链里该脚本的运行超时
+TOTAL_LIMIT = 80 * 60
+UPDATE_EXTRA_LIMIT = 50 * 60  # 启动器下载更新时，单次尝试最多额外等待的时间
+POLL = 5
+
+
+def log(msg: str) -> None:
+    line = f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [{PROFILE['label']}] {msg}"
+    print(line, flush=True)
+    try:
+        with RUN_LOG.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def _under(path: str | None, dirs: list[str]) -> bool:
+    if not path:
+        return False
+    p = os.path.normcase(os.path.abspath(path))
+    return any(p.startswith(os.path.normcase(os.path.abspath(d)) + os.sep) for d in dirs)
+
+
+def kill_tree(proc: psutil.Process) -> None:
+    try:
+        children = proc.children(recursive=True)
+    except psutil.Error:
+        children = []
+    for p in [*children, proc]:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs([*children, proc], timeout=10)
+
+
+def cleanup(reason: str) -> None:
+    """结束本游戏安装目录下的所有进程，以及本 ok 应用残留的 python 进程（不含自己）。"""
+    me = os.getpid()
+    ok_python_dir = str(APP_ROOT / "python")
+    victims = []
+    for p in psutil.process_iter(["pid", "name", "exe"]):
+        if p.info["pid"] == me:
+            continue
+        exe = p.info.get("exe")
+        if _under(exe, PROFILE["game_dirs"]):
+            victims.append(p)
+        elif _under(exe, [ok_python_dir]) and (p.info.get("name") or "").lower() in ("python.exe", "pythonw.exe"):
+            victims.append(p)
+    if victims:
+        log(f"清理残留进程（{reason}）：" + ", ".join(f"{p.info['name']}({p.info['pid']})" for p in victims))
+        for p in victims:
+            kill_tree(p)
+        time.sleep(3)
+
+
+def read_new_log(offset: int) -> tuple[str, int]:
+    try:
+        size = OK_LOG.stat().st_size
+    except OSError:
+        return "", offset
+    if size < offset:  # 日志被轮转
+        offset = 0
+    with OK_LOG.open("rb") as f:
+        f.seek(offset)
+        data = f.read()
+    return data.decode("utf-8", errors="replace"), offset + len(data)
+
+
+def launcher_downloading(since: float = 0) -> bool:
+    """异环启动器日志显示正在下载游戏更新且尚未完成。
+
+    启动器每次启动都会新建 NTEGame.log；只认 since 之后写过的日志，
+    避免把上一次被杀掉的启动器留下的"下载中"状态当成当前状态。
+    """
+    path = PROFILE["launcher_log"]
+    if not path or not os.path.exists(path):
+        return False
+    try:
+        if os.path.getmtime(path) < since:
+            return False
+        text = Path(path).read_bytes().decode("gbk", errors="replace")
+    except OSError:
+        return False
+    start = text.rfind("begin download")
+    if start < 0:
+        return False
+    return text.rfind("patcherResUpdateFinsh") < start
+
+
+def run_attempt(n: int, deadline: float) -> bool:
+    cleanup(f"第 {n} 次运行前")
+    offset = OK_LOG.stat().st_size if OK_LOG.exists() else 0
+    cmd = [str(PYTHONW), "-I", str(BOOTSTRAP), "-t", PROFILE["task"], "-e"]
+    log(f"第 {n} 次运行开始：{' '.join(cmd)}")
+    child = subprocess.Popen(cmd, cwd=str(INSTALL_ROOT))
+    proc = psutil.Process(child.pid)
+
+    started = time.time()
+    attempt_deadline = min(started + PROFILE["attempt_timeout"], deadline)
+    update_deadline = min(started + PROFILE["attempt_timeout"] + UPDATE_EXTRA_LIMIT, deadline)
+    seen_success = False
+    stuck_count = 0
+    waiting_update_logged = False
+    result_reason = ""
+
+    stats = None
+    while True:
+        text, offset = read_new_log(offset)
+        found = STATS_RE.findall(text)
+        if found:
+            stats = found[-1]
+        if SUCCESS_MARK in text:
+            seen_success = True
+        if PROFILE["stuck_mark"]:
+            stuck_count += text.count(PROFILE["stuck_mark"][0])
+
+        if child.poll() is not None:
+            # 给 ok 一点时间把最后的日志刷到文件
+            time.sleep(2)
+            text, offset = read_new_log(offset)
+            seen_success = seen_success or SUCCESS_MARK in text
+            result_reason = f"进程已退出 rc={child.returncode}"
+            break
+
+        now = time.time()
+        downloading = launcher_downloading(since=started)
+        if downloading:
+            if not waiting_update_logged:
+                log("检测到异环启动器正在下载游戏更新，等待下载完成")
+                waiting_update_logged = True
+            if now > update_deadline:
+                result_reason = "等待游戏更新下载超时"
+                break
+        else:
+            if waiting_update_logged:
+                log("游戏更新下载已结束，重启启动器后重试")
+                result_reason = "游戏更新完成，需重启启动器"
+                break
+            if PROFILE["stuck_mark"] and stuck_count >= PROFILE["stuck_mark"][1]:
+                result_reason = f"启动器 {stuck_count} 次找不到开始游戏按钮"
+                break
+            if now > attempt_deadline:
+                result_reason = f"单次运行超过 {int(now - started) // 60} 分钟"
+                break
+        time.sleep(POLL)
+
+    if child.poll() is None:
+        kill_tree(proc)
+
+    minutes = (time.time() - started) / 60
+    if stats:
+        log(f"任务统计：{stats}")
+    if seen_success:
+        log(f"第 {n} 次运行成功（{result_reason}，用时 {minutes:.1f} 分钟）")
+        return True
+    log(f"第 {n} 次运行失败：{result_reason}，用时 {minutes:.1f} 分钟")
+    return False
+
+
+def seconds_until_reset(now: datetime.datetime | None = None) -> float:
+    """距离游戏每日刷新（再加 RESET_MARGIN）还有多少秒；不在等待窗口内返回 0。"""
+    now = now or datetime.datetime.now()
+    hour = PROFILE.get("reset_hour")
+    if hour is None:
+        return 0
+    target = now.replace(hour=hour, minute=0, second=0, microsecond=0) + datetime.timedelta(seconds=RESET_MARGIN)
+    wait = (target - now).total_seconds()
+    return wait if 0 < wait <= RESET_WAIT_MAX + RESET_MARGIN else 0
+
+
+def wait_for_daily_reset() -> None:
+    wait = seconds_until_reset()
+    if wait <= 0:
+        return
+    until = datetime.datetime.now() + datetime.timedelta(seconds=wait)
+    log(f"游戏每天 {PROFILE['reset_hour']:02d}:00 刷新，现在跑会算成前一天，等到 {until:%H:%M} 再开始")
+    time.sleep(wait)
+
+
+def main() -> int:
+    wait_for_daily_reset()  # 等待时间不计入 TOTAL_LIMIT（千机链里该步骤超时已留出余量）
+    begin = time.time()
+    deadline = begin + TOTAL_LIMIT
+    ok = False
+    for n in range(1, PROFILE["attempts"] + 1):
+        if time.time() > deadline - 120:
+            log("剩余时间不足，放弃重试")
+            break
+        ok = run_attempt(n, deadline)
+        if ok:
+            break
+        if n < PROFILE["attempts"]:
+            time.sleep(10)
+    cleanup("运行结束")
+    log(f"结束：{'成功' if ok else '失败'}，总用时 {(time.time() - begin) / 60:.1f} 分钟")
+    record_result(ok)
+    return 0 if ok else 1
+
+
+def record_result(ok: bool) -> None:
+    """供开跑前的自动更新器判断：刚更新的版本是否运行失败、需要回滚。"""
+    import json
+    try:
+        version = json.loads((APP_ROOT / "app.json").read_text(encoding="utf-8")).get("current_version")
+        (INSTALL_ROOT / "automation" / "last_result.json").write_text(
+            json.dumps({"version": version, "ok": ok, "time": datetime.datetime.now().isoformat()},
+                       ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except (OSError, ValueError):
+        pass
+
+
+if __name__ == "__main__":
+    if "--check" in sys.argv:
+        print(APP_NAME, PROFILE["label"], PYTHONW.exists(), BOOTSTRAP.exists(), OK_LOG.exists(),
+              "downloading=", launcher_downloading())
+        sys.exit(0)
+    sys.exit(main())

@@ -1,0 +1,170 @@
+"""千机链调用的原神（BetterGI）日常包装器：卡在登录界面时截图留证、清理后重试。
+
+背景（2026-11-09）：05:10 BetterGI 启动原神后，游戏停在"点击进入"登录界面，
+BetterGI 一直等"进入主界面"，没有任何日志，直到千机链 60 分钟超时。白天单独重跑
+1 分钟内就自动进了游戏，没能复现。所以不猜原因，改为兜底：
+
+- 启动 `BetterGI.exe startOneDragon`，盯 BetterGI 当天日志；
+- 出现"一条龙任务执行"即视为已进游戏；ENTER_LIMIT 内没进游戏 → 截屏留证 → 结束 BetterGI
+  和原神 → 重试（最多 ATTEMPTS 次）；
+- 进游戏后，原神或 BetterGI 退出即一轮结束（BetterGI 做完一条龙会关游戏）；
+- 单次运行有上限，防止中途卡死。
+
+由千机链以外部脚本方式运行：用 ok-ww 的 pythonw 改名副本 bgi-daily.exe（进程名唯一），
+参数 `-I <本文件>`。运行记录写 D:\\BetterGI\\automation\\bgi_retry.log，截图同目录。
+"""
+from __future__ import annotations
+
+import datetime
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import psutil
+
+BGI_DIR = Path(r"D:\BetterGI")
+BGI_EXE = BGI_DIR / "BetterGI.exe"
+BGI_ARGS = ["startOneDragon"]
+GAME_NAME = "yuanshen.exe"
+OUT_DIR = BGI_DIR / "automation"
+RUN_LOG = OUT_DIR / "bgi_retry.log"
+
+ENTERED_MARK = "一条龙任务执行"
+ATTEMPTS = 2
+ENTER_LIMIT = 6 * 60          # 启动后多久还没进游戏开始做任务就算卡住
+ATTEMPT_LIMIT = 50 * 60       # 单次运行上限（平时 8 分钟左右）
+POLL = 5
+
+
+def log(msg: str) -> None:
+    line = f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} [原神] {msg}"
+    print(line, flush=True)
+    try:
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        with RUN_LOG.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def bgi_log_path() -> Path:
+    return BGI_DIR / "log" / f"better-genshin-impact{datetime.date.today():%Y%m%d}.log"
+
+
+def read_new(path: Path, offset: int) -> tuple[str, int]:
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return "", 0
+    if size < offset:
+        offset = 0
+    with path.open("rb") as f:
+        f.seek(offset)
+        data = f.read()
+    return data.decode("utf-8", errors="replace"), offset + len(data)
+
+
+def procs(names: set[str]) -> list[psutil.Process]:
+    out = []
+    for p in psutil.process_iter(["pid", "name"]):
+        if (p.info["name"] or "").lower() in names:
+            out.append(p)
+    return out
+
+
+def cleanup(reason: str) -> None:
+    victims = procs({"betterGI.exe".lower(), GAME_NAME})
+    if victims:
+        log(f"清理进程（{reason}）：" + ", ".join(f"{p.info['name']}({p.info['pid']})" for p in victims))
+        for p in victims:
+            try:
+                p.kill()
+            except psutil.Error:
+                pass
+        psutil.wait_procs(victims, timeout=15)
+        time.sleep(3)
+
+
+def screenshot(tag: str) -> None:
+    """整屏截图留证（不依赖第三方库，用 PowerShell）。"""
+    out = OUT_DIR / f"{datetime.datetime.now():%Y%m%d_%H%M%S}_{tag}.png"
+    ps = (
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+        "$b=[System.Windows.Forms.SystemInformation]::VirtualScreen;"
+        "$m=New-Object System.Drawing.Bitmap $b.Width,$b.Height;"
+        "$g=[System.Drawing.Graphics]::FromImage($m);$g.CopyFromScreen($b.Left,$b.Top,0,0,$m.Size);"
+        "$s=New-Object System.Drawing.Bitmap $m,([int]($b.Width/2)),([int]($b.Height/2));"
+        f"$s.Save('{out}',[System.Drawing.Imaging.ImageFormat]::Png)"
+    )
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], timeout=30,
+                       creationflags=0x08000000)
+        log(f"已截屏：{out}")
+    except Exception as e:  # noqa: BLE001
+        log(f"截屏失败：{e!r}")
+
+
+def run_attempt(n: int) -> bool:
+    cleanup(f"第 {n} 次运行前")
+    path = bgi_log_path()
+    offset = path.stat().st_size if path.exists() else 0
+    log(f"第 {n} 次运行开始：{BGI_EXE} {' '.join(BGI_ARGS)}")
+    child = subprocess.Popen([str(BGI_EXE), *BGI_ARGS], cwd=str(BGI_DIR))
+    started = time.time()
+    entered = False
+    game_seen = False
+    progress = ""
+    while True:
+        time.sleep(POLL)
+        text, offset = read_new(path, offset)
+        for line in text.splitlines():
+            if ENTERED_MARK in line:
+                progress = line.strip()
+        if progress and not entered:
+            entered = True
+            log(f"已进入游戏开始做任务（用时 {(time.time() - started) / 60:.1f} 分钟）")
+        game_alive = bool(procs({GAME_NAME}))
+        game_seen = game_seen or game_alive
+        elapsed = time.time() - started
+
+        if child.poll() is not None:
+            reason = f"BetterGI 已退出 rc={child.returncode}"
+            break
+        if entered and game_seen and not game_alive:
+            reason = "原神已关闭（一条龙结束）"
+            break
+        if not entered and elapsed > ENTER_LIMIT:
+            log(f"启动 {elapsed / 60:.0f} 分钟还没进游戏，判定卡住")
+            screenshot("stuck_before_enter")
+            reason = "没能进入游戏"
+            break
+        if elapsed > ATTEMPT_LIMIT:
+            screenshot("attempt_timeout")
+            reason = f"单次运行超过 {elapsed / 60:.0f} 分钟"
+            break
+
+    ok = entered and reason.startswith(("原神已关闭", "BetterGI 已退出"))
+    cleanup("本次运行结束")
+    if progress:
+        log(f"最后进度：{progress.split(ENTERED_MARK, 1)[-1].strip(' :：')}")
+    log(f"第 {n} 次运行{'成功' if ok else '失败'}：{reason}，用时 {(time.time() - started) / 60:.1f} 分钟")
+    return ok
+
+
+def main() -> int:
+    begin = time.time()
+    ok = False
+    for n in range(1, ATTEMPTS + 1):
+        ok = run_attempt(n)
+        if ok:
+            break
+        if n < ATTEMPTS:
+            time.sleep(10)
+    log(f"结束：{'成功' if ok else '失败'}，总用时 {(time.time() - begin) / 60:.1f} 分钟")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
