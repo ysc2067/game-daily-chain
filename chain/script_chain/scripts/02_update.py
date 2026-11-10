@@ -49,7 +49,8 @@ OK_ROOTS = {"ok-ww": r"{{OK_WW}}", "ok-nte": r"{{OK_NTE}}"}  # 换电脑时由�
 def heal_daily_exes():
     """ok 的 python 目录被更新或重装后，补回链里用的改名 pythonw。"""
     # bgi-daily.exe：原神包装器 bgi_retry.py 借用 ok-ww 的 python（2026-11-09 加）
-    for app, exe_name in (("ok-ww", "ok-ww-daily.exe"), ("ok-nte", "ok-nte-daily.exe"), ("ok-ww", "bgi-daily.exe")):
+    for app, exe_name in (("ok-ww", "ok-ww-daily.exe"), ("ok-nte", "ok-nte-daily.exe"), ("ok-ww", "bgi-daily.exe"),
+                          ("ok-ww", "mab-watch.exe")):
         py = os.path.join(OK_ROOTS[app], "data", "apps", app, "python")
         src = os.path.join(py, "pythonw.exe")
         dst = os.path.join(py, exe_name)
@@ -166,41 +167,13 @@ heal_daily_exes()
 
 
 # ---------------- 崩坏3 mab 补丁 ----------------
-# 乐土商店新版本加了很多晋升勋章，列表变长；mab v1.13.17 的"尝试滑动"每次只滑一点、
-# 最多 10 次，到不了要买的商品处，"乐土每周商店购买"每次失败（11-07 起）。上限改 60 后验证通过。
-# mab 自动更新会覆盖资源文件，所以每天在这里检查并重新打补丁；作者改了结构就不再动它。
-def patch_mab_elysia_shop():
-    import re
-    path = (r"{{MAB}}\resource\base\pipeline"
-            r"\商店\乐土商店\乐土商店.json")
-    node = '"乐土每周商店-尝试滑动直到将将商品尽收入眼底"'
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except OSError as e:
-        say(f"[崩坏3 补丁] 读取乐土商店配置失败：{e}")
-        return
-    i = text.find(node)
-    if i < 0:
-        say("[崩坏3 补丁] 没找到乐土商店滑动节点（作者可能已改结构），不打补丁")
-        return
-    j = text.find("}", i)  # 节点里没有嵌套对象，第一个右花括号即节点结尾
-    block = text[i:j]
-    m = re.search(r'"max_hit"\s*:\s*(\d+)', block)
-    if not m:
-        say("[崩坏3 补丁] 乐土商店滑动节点没有 max_hit，不打补丁")
-        return
-    if int(m.group(1)) >= 60:
-        return  # 已打过补丁或作者已调大
-    new_block = block[:m.start(1)] + "60" + block[m.end(1):]
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text[:i] + new_block + text[j:])
-    os.replace(tmp, path)
-    say(f"[崩坏3 补丁] 乐土商店滑动次数 {m.group(1)} -> 60（mab 更新后被覆盖，已重新打上）")
-
-
+# 乐土商店滑动次数补丁（原因与做法见 mab_patch.py）。这里先打一次，再启动守护进程：
+# mab 启动时的自动更新会覆盖补丁，守护进程在它加载资源前补回（2026-11-10 起）。
 try:
-    patch_mab_elysia_shop()
+    _mab = runpy.run_path(os.path.join(SCRIPTS, "mab_patch.py"))
+    if _mab["patch"](say) == "skip":
+        say("[崩坏3 补丁] 乐土商店滑动节点结构变了（作者可能已修），不打补丁")
+    if not _mab["spawn_watcher"]():
+        say("[崩坏3 补丁] 找不到 mab-watch.exe，今天没有守护进程")
 except Exception as e:  # 补丁失败不影响跑日常
     say(f"[崩坏3 补丁] 出错：{type(e).__name__}: {e}")

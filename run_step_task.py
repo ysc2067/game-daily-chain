@@ -30,6 +30,7 @@ def main() -> int:
     pc = _pc_prepare()
     if pc:  # 和完整运行一样：静音 + 隐藏 Afterburner 监测（跑完不恢复声音，用户自己开）
         pc["prepare"](print)
+    _mab_patch_guard()
     return subprocess.run(
         [str(paths.RUNNER_EXE), "--chain", paths.CHAIN_NAME, "--debug-index", str(index)],
         cwd=str(paths.CHAINER_DIR),
@@ -47,6 +48,20 @@ def _clean_env() -> dict:
     for k in ("__PYVENV_LAUNCHER__", "VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE"):
         env.pop(k, None)
     return env
+
+
+def _mab_patch_guard() -> None:
+    """单独运行时也打上崩坏3 乐土商店补丁并启动守护（mab 启动时的自动更新会覆盖补丁，见 mab_patch.py）。
+
+    守护进程只在 10 分钟内等 mab 出现；这次单独运行的不是崩坏3 时它会自己退出。
+    """
+    import runpy
+    try:
+        m = runpy.run_path(str(paths.CHAINER_DIR / "config" / "script_chain" / "scripts" / "mab_patch.py"))
+        m["patch"](print)
+        m["spawn_watcher"](600)
+    except Exception:  # 补丁出问题不影响单独运行
+        pass
 
 
 def _pc_prepare():

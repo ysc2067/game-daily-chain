@@ -12,7 +12,7 @@ KILL_NAMES = {
     "yuanshen.exe", "zenlesszonezero.exe", "starrail.exe", "bh3.exe",
     # 自动化工具
     "bettergi.exe", "march7th assistant.exe", "march7th launcher.exe", "mab.exe",
-    "ok-ww-daily.exe", "ok-nte-daily.exe", "bgi-daily.exe",
+    "ok-ww-daily.exe", "ok-nte-daily.exe", "bgi-daily.exe", "mab-watch.exe",
 }
 KILL_DIRS = [
     r"{{GAME_WW}}",            # 鸣潮游戏与启动器

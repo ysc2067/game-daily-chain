@@ -5,7 +5,7 @@ plan_list:
   mission_name: 调查专项
   level: 默认等级
   auto_battle_config: 全配队通用
-  run_times: 0
+  run_times: 4
   plan_times: 5
   card_num: 默认数量
   predefined_team_idx: 4
@@ -2019,4 +2019,4 @@ combat_simulation_double_reward_config:
   plan_id: 310267c9-f2d2-47ad-aac8-fe477749c0be
 skip_plan: true
 daily_reset_plan_times: true
-last_daily_reset_dt: '20261109'
+last_daily_reset_dt: '20261110'

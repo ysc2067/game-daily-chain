@@ -188,7 +188,7 @@ daily_memory_one_team: # 用于“回忆一”的队伍配置。
 - - Asta
   - 0
 daily_tasks: {} # 每日实训任务的配置。
-last_run_timestamp: 1794181620.6046712 # 上次运行日常任务的时间戳，用于记录和控制运行频率。
+last_run_timestamp: 1794259251.7024941 # 上次运行日常任务的时间戳，用于记录和控制运行频率。
 
 # 活动设置
 activity_enable: true # 是否启用活动功能。true 开启，false 关闭。

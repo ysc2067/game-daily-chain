@@ -56,7 +56,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 ## 5. 补齐运行环境
 
 1. 改名的 python 启动程序（链里按进程名区分各步骤；以后每天第 ② 步也会自动补）：
-   - `<OK_WW>\data\apps\ok-ww\python\pythonw.exe` 复制为同目录的 `ok-ww-daily.exe` 和 `bgi-daily.exe`
+   - `<OK_WW>\data\apps\ok-ww\python\pythonw.exe` 复制为同目录的 `ok-ww-daily.exe`、`bgi-daily.exe` 和 `mab-watch.exe`
    - `<OK_NTE>\data\apps\ok-nte\python\pythonw.exe` 复制为同目录的 `ok-nte-daily.exe`
 2. `setx VGAMEPAD_SKIP_VIGEMBUS_INSTALL true`：绝区零一条龙安装 vgamepad 时若认为没装手柄驱动会弹安装向导，
    凌晨无人点击会卡死 90 分钟。如果这台电脑确实没装 ViGEmBus，先让用户手动装一次驱动再设这个变量。
@@ -94,4 +94,4 @@ schtasks /create /tn "千机链停止" /xml "build\scheduled_tasks\千机链停�
 - 不要把 `tool_configs` 以外的工具配置、任何日志或截图提交进仓库（含账号、UID）。改了原位置的脚本或工具设置后：
   `tools\sync_chain.py`、`tools\tool_configs.py`，再 `git add -A; git commit; git push`。
 - 各游戏每日刷新：原神/星铁/绝区零/崩3/鸣潮 04:00，异环 05:00。
-- mab 自动更新会覆盖"乐土商店滑动次数"补丁，每天第 ② 步会自动补回（见 `02_update.py` 末尾）。
+- mab 每次启动的自动更新会覆盖"乐土商店滑动次数"补丁：第 ② 步先打一次并启动守护进程 `mab-watch.exe`，在 mab 加载资源前补回（见 `mab_patch.py`）。
