@@ -188,6 +188,13 @@ class TodayPage(Page):
                 latest["静音"] = ("已静音" if t.startswith("系统已静音") else t, "ok" if t.startswith("系统已静音") else "bad")
             elif "PageDown" in t:
                 latest["性能监测"] = ("已按 PageDown 隐藏" if t.startswith("已按") else t, "ok" if t.startswith("已按") else "bad")
+            elif t.startswith("屏幕分辨率"):
+                v = t.split("：", 1)[-1]
+                latest["屏幕分辨率"] = (v, "ok" if "正常" in v else "fix" if "已改回" in v else "bad")
+            elif "保存的分辨率不对" in t:
+                latest[t.split(" ", 1)[0] + " 分辨率"] = (t.split("，", 1)[-1], "fix")
+            elif t.startswith("分辨率检查出错"):
+                latest["分辨率检查"] = (t, "bad")
         _clear(self.maint)
         if not latest:
             self.maint.addWidget(_muted(CaptionLabel("这天没有开跑前检查记录")))

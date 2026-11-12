@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import ctypes
+import re
 import sys
 import time
 from ctypes import POINTER, byref, c_int, c_uint, c_void_p, wintypes
@@ -129,6 +130,129 @@ def press_key(vk: int, extended: bool = True) -> int:
     sent = user32.SendInput(2, seq, ctypes.sizeof(INPUT))
     time.sleep(0.2)
     return sent
+
+
+# ---------------- 分辨率 ----------------
+# 2026-11-12：鸣潮、绝区零保存的分辨率变成了 2560x1600（说明当时桌面被切到过 2560x1600），
+# 鸣潮窗口超出屏幕、画面认不出，卡满超时。开跑前确认桌面和各游戏都是 3840x2160。
+TARGET_W, TARGET_H = 3840, 2160
+
+
+class DEVMODEW(ctypes.Structure):
+    _fields_ = [
+        ("dmDeviceName", ctypes.c_wchar * 32), ("dmSpecVersion", wintypes.WORD),
+        ("dmDriverVersion", wintypes.WORD), ("dmSize", wintypes.WORD), ("dmDriverExtra", wintypes.WORD),
+        ("dmFields", wintypes.DWORD), ("dmPositionX", wintypes.LONG), ("dmPositionY", wintypes.LONG),
+        ("dmDisplayOrientation", wintypes.DWORD), ("dmDisplayFixedOutput", wintypes.DWORD),
+        ("dmColor", ctypes.c_short), ("dmDuplex", ctypes.c_short), ("dmYResolution", ctypes.c_short),
+        ("dmTTOption", ctypes.c_short), ("dmCollate", ctypes.c_short), ("dmFormName", ctypes.c_wchar * 32),
+        ("dmLogPixels", wintypes.WORD), ("dmBitsPerPel", wintypes.DWORD), ("dmPelsWidth", wintypes.DWORD),
+        ("dmPelsHeight", wintypes.DWORD), ("dmDisplayFlags", wintypes.DWORD),
+        ("dmDisplayFrequency", wintypes.DWORD), ("dmICMMethod", wintypes.DWORD),
+        ("dmICMIntent", wintypes.DWORD), ("dmMediaType", wintypes.DWORD), ("dmDitherType", wintypes.DWORD),
+        ("dmReserved1", wintypes.DWORD), ("dmReserved2", wintypes.DWORD),
+        ("dmPanningWidth", wintypes.DWORD), ("dmPanningHeight", wintypes.DWORD),
+    ]
+
+
+def _primary_display_name() -> str | None:
+    class DISPLAY_DEVICEW(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("DeviceName", ctypes.c_wchar * 32),
+                    ("DeviceString", ctypes.c_wchar * 128), ("StateFlags", wintypes.DWORD),
+                    ("DeviceID", ctypes.c_wchar * 128), ("DeviceKey", ctypes.c_wchar * 128)]
+    i = 0
+    while True:
+        d = DISPLAY_DEVICEW()
+        d.cb = ctypes.sizeof(d)
+        if not ctypes.windll.user32.EnumDisplayDevicesW(None, i, ctypes.byref(d), 0):
+            return None
+        if d.StateFlags & 0x4:  # DISPLAY_DEVICE_PRIMARY_DEVICE
+            return d.DeviceName
+        i += 1
+
+
+def _current_mode(dev: str) -> DEVMODEW | None:
+    dm = DEVMODEW()
+    dm.dmSize = ctypes.sizeof(DEVMODEW)
+    if not ctypes.windll.user32.EnumDisplaySettingsW(dev, -1, ctypes.byref(dm)):  # ENUM_CURRENT_SETTINGS
+        return None
+    return dm
+
+
+def ensure_screen_resolution(say=print, width: int = TARGET_W, height: int = TARGET_H) -> bool:
+    """主显示器不是 width x height 就切过去（只改分辨率，保留刷新率），返回最终是否为目标分辨率。"""
+    dev = _primary_display_name()
+    dm = _current_mode(dev) if dev else None
+    if dm is None:
+        say("屏幕分辨率：读取失败，跳过检查")
+        return False
+    if (dm.dmPelsWidth, dm.dmPelsHeight) == (width, height):
+        say(f"屏幕分辨率：{width}x{height}，正常")
+        return True
+    before = f"{dm.dmPelsWidth}x{dm.dmPelsHeight}"
+    dm.dmPelsWidth, dm.dmPelsHeight = width, height
+    dm.dmFields = 0x80000 | 0x100000  # DM_PELSWIDTH | DM_PELSHEIGHT
+    CDS_UPDATEREGISTRY = 0x1
+    r = ctypes.windll.user32.ChangeDisplaySettingsExW(dev, ctypes.byref(dm), None, CDS_UPDATEREGISTRY, None)
+    time.sleep(3)
+    after = _current_mode(dev)
+    ok = after is not None and (after.dmPelsWidth, after.dmPelsHeight) == (width, height)
+    say(f"屏幕分辨率：{before} -> {width}x{height}" + ("，已改回" if ok else f"，修改失败（返回码 {r}）"))
+    return ok
+
+
+# 各游戏保存的分辨率（下次启动按这个开窗口）。星铁不在内：三月七要求 1920x1080。
+MIHOYO_GAMES = {"原神": r"Software\miHoYo\原神", "绝区零": r"Software\miHoYo\绝区零",
+                "崩坏3": r"Software\miHoYo\崩坏3"}
+WW_SETTINGS = r"{{GAME_WW}}\Wuthering Waves Game\Client\Saved\Config\WindowsNoEditor\GameUserSettings.ini"
+
+
+def ensure_game_resolutions(say=print, width: int = TARGET_W, height: int = TARGET_H) -> None:
+    import winreg
+    for name, key in MIHOYO_GAMES.items():
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+                changed = []
+                i = 0
+                while True:
+                    try:
+                        vname, val, vtype = winreg.EnumValue(k, i)
+                    except OSError:
+                        break
+                    i += 1
+                    want = width if vname.startswith("Screenmanager Resolution Width_") else \
+                        height if vname.startswith("Screenmanager Resolution Height_") else None
+                    if want is not None and vtype == winreg.REG_DWORD and val != want:
+                        winreg.SetValueEx(k, vname, 0, winreg.REG_DWORD, want)
+                        changed.append(f"{val}->{want}")
+                if changed:
+                    say(f"{name} 保存的分辨率不对，已改为 {width}x{height}（{'、'.join(changed)}）")
+        except OSError:
+            pass  # 没装这个游戏
+    try:
+        with open(WW_SETTINGS, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return
+    new = text
+    for key, val in (("ResolutionSizeX", width), ("ResolutionSizeY", height),
+                     ("LastUserConfirmedResolutionSizeX", width), ("LastUserConfirmedResolutionSizeY", height)):
+        new = re.sub(rf"(?m)^{key}=\d+", f"{key}={val}", new)
+    if new != text:
+        old = re.search(r"(?m)^ResolutionSizeX=(\d+)", text), re.search(r"(?m)^ResolutionSizeY=(\d+)", text)
+        with open(WW_SETTINGS, "w", encoding="utf-8") as f:
+            f.write(new)
+        say(f"鸣潮 保存的分辨率不对，已改为 {width}x{height}（原 "
+            f"{old[0].group(1) if old[0] else '?'}x{old[1].group(1) if old[1] else '?'}）")
+
+
+def ensure_resolutions(say=print) -> None:
+    """开跑前：桌面 + 各游戏都确认为 3840x2160。出错不影响跑日常。"""
+    for fn in (ensure_screen_resolution, ensure_game_resolutions):
+        try:
+            fn(say)
+        except Exception as e:  # noqa: BLE001
+            say(f"分辨率检查出错（忽略，继续）：{e!r}")
 
 
 # ---------------- 窗口前台 ----------------

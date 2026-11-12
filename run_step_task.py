@@ -30,6 +30,7 @@ def main() -> int:
     pc = _pc_prepare()
     if pc:  # 和完整运行一样：静音 + 隐藏 Afterburner 监测（跑完不恢复声音，用户自己开）
         pc["prepare"](print)
+        pc["ensure_resolutions"](print)  # 桌面与各游戏分辨率确认为 3840x2160
     _mab_patch_guard()
     return subprocess.run(
         [str(paths.RUNNER_EXE), "--chain", paths.CHAIN_NAME, "--debug-index", str(index)],
