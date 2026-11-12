@@ -106,6 +106,29 @@ def screenshot(tag: str) -> None:
         log(f"截屏失败：{e!r}")
 
 
+_PC = None
+_front_logged = set()
+
+
+def _ensure_front(pids: set[int]) -> None:
+    """借用 pc_prepare.bring_to_front；失败不影响主流程。"""
+    global _PC
+    try:
+        if _PC is None:
+            import runpy
+            _PC = runpy.run_path(str(Path(__file__).resolve().parent / "pc_prepare.py"))
+        was_front = _PC["_windows_of"](pids) and \
+            __import__("ctypes").windll.user32.GetForegroundWindow() in _PC["_windows_of"](pids)
+        ok = _PC["bring_to_front"](pids)
+        if not was_front and "switched" not in _front_logged:
+            log("原神窗口不在前台，已切到前台" if ok else "原神窗口不在前台，尝试切换失败")
+            _front_logged.add("switched")
+    except Exception as e:  # noqa: BLE001
+        if "error" not in _front_logged:
+            log(f"切换原神窗口到前台出错（忽略）：{e!r}")
+            _front_logged.add("error")
+
+
 def run_attempt(n: int) -> bool:
     cleanup(f"第 {n} 次运行前")
     path = bgi_log_path()
@@ -125,9 +148,13 @@ def run_attempt(n: int) -> bool:
         if progress and not entered:
             entered = True
             log(f"已进入游戏开始做任务（用时 {(time.time() - started) / 60:.1f} 分钟）")
-        game_alive = bool(procs({GAME_NAME}))
+        game_procs = procs({GAME_NAME})
+        game_alive = bool(game_procs)
         game_seen = game_seen or game_alive
         elapsed = time.time() - started
+        # 进游戏前把原神窗口切到前台：独占全屏拿不到前台就黑屏，BetterGI 认不出登录界面（2026-11-12）
+        if game_alive and not entered:
+            _ensure_front({p.pid for p in game_procs})
 
         if child.poll() is not None:
             reason = f"BetterGI 已退出 rc={child.returncode}"

@@ -74,6 +74,9 @@ def spawn_watcher(wait_seconds: int = 4 * 3600) -> bool:
     """启动守护进程（独立于调用者，不随调用者退出）。"""
     if not os.path.exists(WATCH_EXE):
         return False
+    import psutil
+    if any((p.info["name"] or "").lower() == "mab-watch.exe" for p in psutil.process_iter(["name"])):
+        return True  # 已有守护进程在等 mab，不重复启动
     DETACHED = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
     env = {k: v for k, v in os.environ.items()
            if k not in ("__PYVENV_LAUNCHER__", "VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE")}

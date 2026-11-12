@@ -78,6 +78,9 @@ else:
 # 跑完不恢复声音（用户自己开）。实测静音不影响 ok-nte 按进程抓游戏声音判断闪避。
 import runpy as _runpy
 try:
-    _runpy.run_path(r"{{CHAINER}}\config\script_chain\scripts\pc_prepare.py")["prepare"](say)
+    _pc = _runpy.run_path(r"{{CHAINER}}\config\script_chain\scripts\pc_prepare.py")
+    _pc["prepare"](say)
+    # 调度器控制台会压在游戏上面，独占全屏的游戏拿不到前台就黑屏（2026-11-12）
+    _pc["minimize_console"](say)
 except Exception as _e:
     say(f"开跑前准备失败（忽略，继续）：{_e!r}")

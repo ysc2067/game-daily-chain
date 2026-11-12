@@ -131,6 +131,66 @@ def press_key(vk: int, extended: bool = True) -> int:
     return sent
 
 
+# ---------------- 窗口前台 ----------------
+# 2026-11-12：凌晨跑时调度器的控制台窗口压在最前面，原神/崩坏3 这类独占全屏的游戏
+# 拿不到前台就不渲染（截图全黑），脚本认不出画面，一直卡到超时。白天单独跑则正常。
+def minimize_console(say=print) -> bool:
+    """最小化当前进程的控制台窗口（千机链在调度器进程内执行 Python 步骤，即调度器的控制台）。"""
+    hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+    if not hwnd:
+        return False
+    ctypes.windll.user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+    say("已最小化调度器控制台窗口，避免挡住游戏")
+    return True
+
+
+def _windows_of(pids: set[int]) -> list[int]:
+    user32 = ctypes.windll.user32
+    found: list[int] = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def cb(hwnd, _l):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in pids and user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4):  # 无 owner 的顶层窗口
+            r = wintypes.RECT()
+            user32.GetWindowRect(hwnd, ctypes.byref(r))
+            # 最小化的窗口尺寸会变成一小条，也要算上
+            if user32.IsIconic(hwnd) or (r.right - r.left) * (r.bottom - r.top) > 200 * 200:
+                found.append(hwnd)
+        return True
+
+    user32.EnumWindows(proto(cb), 0)
+    return found
+
+
+def bring_to_front(pids: set[int]) -> bool:
+    """把这些进程的主窗口切到前台。已在前台返回 True；切换后返回是否成功。"""
+    user32 = ctypes.windll.user32
+    wins = _windows_of(pids)
+    if not wins:
+        return False
+    fg = user32.GetForegroundWindow()
+    if fg in wins:
+        return True
+    hwnd = wins[0]
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    # 前台锁：先模拟一次 Alt 键，再借用当前前台线程的输入队列，SetForegroundWindow 才会生效
+    user32.keybd_event(0x12, 0, 0, 0)
+    user32.keybd_event(0x12, 0, 2, 0)
+    cur = ctypes.windll.kernel32.GetCurrentThreadId()
+    fg_thread = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+    attached = bool(fg_thread and fg_thread != cur and user32.AttachThreadInput(cur, fg_thread, True))
+    try:
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(cur, fg_thread, False)
+    return user32.GetForegroundWindow() == hwnd
+
+
 # ---------------- 对外动作 ----------------
 def prepare(say=print) -> None:
     try:
