@@ -39,7 +39,10 @@ STATS_RE = re.compile(r"成功 \d+ 项 \| 失败 \d+ 项(?: \| 跳过 \d+ 项)?"
 PROFILES = {
     "ok-ww": {
         "label": "鸣潮",
-        "task": "1",
+        # 用类名而不是序号 "1"：ok-ww v3.7.20 起（ok-script 框架）用数字序号启动时，
+        # 任务会在游戏启动期间被误判为"已取消"，游戏开了却不做日常（2026-11-12/13 失败即此）。
+        # 按名字启动走另一条代码路径，不受影响。
+        "task": "DailyTask",
         "game_dirs": [r"{{GAME_WW}}"],
         "attempts": 2,
         "attempt_timeout": 30 * 60,
