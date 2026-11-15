@@ -11,7 +11,7 @@ from qfluentwidgets import (BodyLabel, CaptionLabel, CardWidget, FluentIcon, Ico
                             PushButton, ScrollArea, SimpleCardWidget, StrongBodyLabel, SwitchButton,
                             TitleLabel, ToolTipFilter, TransparentToolButton)
 
-from dashboard import chain_config, log_parser
+from dashboard import chain_config, log_parser, settings
 
 from . import theme
 from .dialogs import day_label
@@ -195,6 +195,10 @@ class TodayPage(Page):
                 latest[t.split(" ", 1)[0] + " 分辨率"] = (t.split("，", 1)[-1], "fix")
             elif t.startswith("分辨率检查出错"):
                 latest["分辨率检查"] = (t, "bad")
+            elif t.startswith("HDR："):
+                v = t.split("：", 1)[1]
+                latest["HDR"] = (v, "bad" if any(w in v for w in ("失败", "出错")) else
+                                 "fix" if v.startswith("已关闭") else "ok")
         _clear(self.maint)
         if not latest:
             self.maint.addWidget(_muted(CaptionLabel("这天没有开跑前检查记录")))
@@ -346,10 +350,34 @@ class ChainPage(Page):
         add = PrimaryPushButton(FluentIcon.ADD, "新增脚本")
         add.clicked.connect(self.add_item)
         self.actions.addWidget(add)
+        self.vbox.addWidget(self._options_card())
         self.list = QVBoxLayout()
         self.list.setSpacing(8)
         self.vbox.addLayout(self.list)
         self.vbox.addStretch()
+
+    def _options_card(self):
+        card = SimpleCardWidget()
+        lay = QHBoxLayout(card)
+        lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(14)
+        ic = IconWidget(FluentIcon.BRIGHTNESS)
+        ic.setFixedSize(20, 20)
+        lay.addWidget(ic)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        texts.addWidget(StrongBodyLabel("跑时关闭 HDR"))
+        texts.addWidget(_muted(CaptionLabel(
+            "开跑时 Windows HDR 开着就先关掉（HDR 下游戏截图颜色不对，识图会失败），"
+            "整条链跑完、单独运行结束或手动停止后再打开；开跑前本来就是关的则不动")))
+        lay.addLayout(texts, 1)
+        sw = SwitchButton()
+        sw.setOnText("开")
+        sw.setOffText("关")
+        sw.setChecked(bool(settings.load()["hdr_off_during_run"]))
+        sw.checkedChanged.connect(lambda on: settings.set_value("hdr_off_during_run", bool(on)))
+        lay.addWidget(sw)
+        return card
 
     def render(self, items: list):
         _clear(self.list)

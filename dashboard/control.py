@@ -60,6 +60,23 @@ def _schtasks_run(task: str) -> None:
 
 
 def stop() -> str:
+    try:
+        return _stop()
+    finally:
+        restore_hdr()
+
+
+def restore_hdr() -> None:
+    """手动停止后，把开跑时为识图关掉的 HDR 打开（没关过则什么都不做）。"""
+    import runpy
+    try:
+        pc = runpy.run_path(str(paths.CHAINER_DIR / "config" / "script_chain" / "scripts" / "pc_prepare.py"))
+        pc["hdr_restore_after_run"](lambda _msg: None)
+    except Exception:
+        pass
+
+
+def _stop() -> str:
     procs = runner_processes()
     if not procs:
         raise RuntimeError("当前没有在运行")

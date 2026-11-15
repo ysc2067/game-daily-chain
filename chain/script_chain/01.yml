@@ -120,3 +120,18 @@ script_list:
   notify_log_interval: 0
   enabled: true
   attach_direction: ''
+- display_name: 收尾：恢复 HDR
+  script_type: python
+  script_path: {{CHAINER}}\config\script_chain\scripts\99_finish.py
+  script_process_name: ''
+  game_process_name: ''
+  run_timeout_seconds: 120
+  check_done: ''
+  kill_script_after_done: false
+  kill_game_after_done: false
+  script_arguments: ''
+  notify_start: false
+  notify_done: false
+  notify_log_interval: 0
+  enabled: true
+  attach_direction: ''

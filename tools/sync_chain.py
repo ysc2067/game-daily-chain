@@ -35,7 +35,7 @@ def file_map() -> list[tuple[Path, str]]:
     sc = M("CHAINER") / "config" / "script_chain"
     files = [(sc / "01.yml", "script_chain/01.yml")]
     files += [(sc / "scripts" / n, f"script_chain/scripts/{n}") for n in (
-        "01_cleanup.py", "02_update.py", "ok_auto_update.py", "pc_prepare.py", "bgi_retry.py", "mab_patch.py")]
+        "01_cleanup.py", "02_update.py", "ok_auto_update.py", "pc_prepare.py", "bgi_retry.py", "mab_patch.py", "99_finish.py")]
     # ok-ww 与 ok-nte 用同一份，仓库只存一份，恢复时两边都写
     files += [(M("OK_WW") / "automation" / n, f"ok_automation/{n}") for n in ("daily_retry.py", "daily_bootstrap.py")]
     return files

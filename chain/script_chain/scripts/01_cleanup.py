@@ -80,6 +80,9 @@ import runpy as _runpy
 try:
     _pc = _runpy.run_path(r"{{CHAINER}}\config\script_chain\scripts\pc_prepare.py")
     _pc["prepare"](say)
+    # 控制台打开了"跑时关闭 HDR"选项时：HDR 开着就关掉（HDR 下截图颜色变了，识图全挂，2026-11-15），
+    # 链最后的收尾步骤再打开。放在分辨率检查前面：切 HDR 时显示模式会重设一次
+    _pc["hdr_off_for_run"](say)
     # 桌面和各游戏保存的分辨率都确认为 3840x2160（2026-11-12 鸣潮被存成 2560x1600 后卡满超时）
     _pc["ensure_resolutions"](say)
     # 调度器控制台会压在游戏上面，独占全屏的游戏拿不到前台就黑屏（2026-11-12）

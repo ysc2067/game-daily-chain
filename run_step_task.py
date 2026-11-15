@@ -30,13 +30,18 @@ def main() -> int:
     pc = _pc_prepare()
     if pc:  # 和完整运行一样：静音 + 隐藏 Afterburner 监测（跑完不恢复声音，用户自己开）
         pc["prepare"](print)
+        pc["hdr_off_for_run"](print)  # "跑时关闭 HDR"选项打开时关掉 HDR，跑完再打开
         pc["ensure_resolutions"](print)  # 桌面与各游戏分辨率确认为 3840x2160
     _mab_patch_guard()
-    return subprocess.run(
-        [str(paths.RUNNER_EXE), "--chain", paths.CHAIN_NAME, "--debug-index", str(index)],
-        cwd=str(paths.CHAINER_DIR),
-        env=_clean_env(),
-    ).returncode
+    try:
+        return subprocess.run(
+            [str(paths.RUNNER_EXE), "--chain", paths.CHAIN_NAME, "--debug-index", str(index)],
+            cwd=str(paths.CHAINER_DIR),
+            env=_clean_env(),
+        ).returncode
+    finally:
+        if pc:
+            pc["hdr_restore_after_run"](print)
 
 
 def _clean_env() -> dict:

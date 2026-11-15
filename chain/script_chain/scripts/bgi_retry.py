@@ -32,6 +32,12 @@ OUT_DIR = BGI_DIR / "automation"
 RUN_LOG = OUT_DIR / "bgi_retry.log"
 
 ENTERED_MARK = "一条龙任务执行"
+# 2026-11-15：至冬秘境门口的交互项变成"1. 进入 2. 称赞"，BetterGI 选不中秘境，三次"前往目标位置处超时"
+# 后跳过自动秘境、照常走完一条龙并正常退出，树脂没花却报成功。开始过自动秘境就必须看到正常结束标记
+# （树脂用完或轮次达标都会打这一句），否则这次运行算失败、重试一次。
+DOMAIN_START = "自动秘境任务：执行"
+DOMAIN_DONE = "结束自动秘境"
+DOMAIN_TIMEOUT = "前往目标位置处超时"
 ATTEMPTS = 2
 ENTER_LIMIT = 6 * 60          # 启动后多久还没进游戏开始做任务就算卡住
 ATTEMPT_LIMIT = 50 * 60       # 单次运行上限（平时 8 分钟左右）
@@ -139,12 +145,20 @@ def run_attempt(n: int) -> bool:
     entered = False
     game_seen = False
     progress = ""
+    domain_started = domain_done = False
+    domain_timeouts = 0
     while True:
         time.sleep(POLL)
         text, offset = read_new(path, offset)
         for line in text.splitlines():
             if ENTERED_MARK in line:
                 progress = line.strip()
+            if DOMAIN_START in line:
+                domain_started = True
+            elif DOMAIN_DONE in line:
+                domain_done = True
+            elif DOMAIN_TIMEOUT in line and "七天神像" not in line:
+                domain_timeouts += 1
         if progress and not entered:
             entered = True
             log(f"已进入游戏开始做任务（用时 {(time.time() - started) / 60:.1f} 分钟）")
@@ -173,6 +187,9 @@ def run_attempt(n: int) -> bool:
             break
 
     ok = entered and reason.startswith(("原神已关闭", "BetterGI 已退出"))
+    if ok and domain_started and not domain_done:
+        ok = False
+        reason = "自动秘境没打成（树脂没花）" + (f"，进秘境超时 {domain_timeouts} 次" if domain_timeouts else "")
     cleanup("本次运行结束")
     if progress:
         log(f"最后进度：{progress.split(ENTERED_MARK, 1)[-1].strip(' :：')}")

@@ -1,4 +1,4 @@
-"""开跑前的电脑准备：系统静音、隐藏 MSI Afterburner 性能监测（OSD）。
+"""开跑前的电脑准备：系统静音、隐藏 MSI Afterburner 性能监测（OSD）、分辨率检查、可选关闭 HDR。
 
 跑完不恢复声音（用户要求：用电脑时自己开）。
 
@@ -11,10 +11,12 @@
 用法（也可被其它脚本 import）：
     python pc_prepare.py prepare   # 静音 + 隐藏监测
     python pc_prepare.py status
+    python pc_prepare.py hdr-off | hdr-restore   # 按选项关 HDR / 恢复本程序关掉的 HDR
 """
 from __future__ import annotations
 
 import ctypes
+import json
 import re
 import sys
 import time
@@ -315,6 +317,164 @@ def bring_to_front(pids: set[int]) -> bool:
     return user32.GetForegroundWindow() == hwnd
 
 
+# ---------------- HDR ----------------
+# 2026-11-15：Windows HDR 打开后截图颜色变了，原神/绝区零/鸣潮/异环/崩坏3 识图全挂（三月七不受影响）。
+# 用户要求做成选项（控制台"脚本链"页的开关，存 data/settings.json 的 hdr_off_during_run）：
+# 开跑时 HDR 开着就关掉并记下，整条链跑完（最后的收尾步骤）或单独运行结束、手动停止后再打开。
+# 只恢复本程序关掉的那一次：开跑前 HDR 本来就是关的，跑完也不会去打开。
+REPO_DATA = Path(r"{{REPO}}") / "data"
+SETTINGS_FILE = REPO_DATA / "settings.json"
+HDR_STATE_FILE = REPO_DATA / "hdr_state.json"
+HDR_STATE_TTL = 12 * 3600  # 记录超过这么久就作废（防止很久以前没恢复成的记录把用户自己关的 HDR 打开）
+
+
+class _LUID(ctypes.Structure):
+    _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+
+class _PATH_INFO(ctypes.Structure):  # DISPLAYCONFIG_PATH_INFO（72 字节），只用到 target 的 adapterId / id
+    _fields_ = [("srcAdapter", _LUID), ("srcId", c_uint), ("srcModeIdx", c_uint), ("srcFlags", c_uint),
+                ("tgtAdapter", _LUID), ("tgtId", c_uint), ("tgtModeIdx", c_uint), ("outputTech", c_uint),
+                ("rotation", c_uint), ("scaling", c_uint), ("refreshNum", c_uint), ("refreshDen", c_uint),
+                ("scanLine", c_uint), ("targetAvailable", wintypes.BOOL), ("tgtFlags", c_uint), ("flags", c_uint)]
+
+
+class _DI_HEADER(ctypes.Structure):  # DISPLAYCONFIG_DEVICE_INFO_HEADER
+    _fields_ = [("type", c_uint), ("size", c_uint), ("adapterId", _LUID), ("id", c_uint)]
+
+
+class _COLOR_INFO(ctypes.Structure):  # GET_ADVANCED_COLOR_INFO (9)
+    _fields_ = [("header", _DI_HEADER), ("value", c_uint), ("colorEncoding", c_uint), ("bits", c_uint)]
+
+
+class _COLOR_INFO2(ctypes.Structure):  # GET_ADVANCED_COLOR_INFO_2 (15，Win11 24H2+)
+    _fields_ = [("header", _DI_HEADER), ("value", c_uint), ("colorEncoding", c_uint), ("bits", c_uint),
+                ("activeColorMode", c_uint)]
+
+
+class _SET_STATE(ctypes.Structure):  # SET_HDR_STATE (16，Win11 24H2+) / SET_ADVANCED_COLOR_STATE (10)
+    _fields_ = [("header", _DI_HEADER), ("value", c_uint)]
+
+
+def _display_targets() -> list[tuple[_LUID, int]]:
+    user32 = ctypes.windll.user32
+    QDC_ONLY_ACTIVE_PATHS = 2
+    for _ in range(3):
+        n_path, n_mode = c_uint(), c_uint()
+        r = user32.GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, byref(n_path), byref(n_mode))
+        if r:
+            raise OSError(f"GetDisplayConfigBufferSizes={r}")
+        paths = (_PATH_INFO * n_path.value)()
+        modes = ((ctypes.c_byte * 64) * n_mode.value)()  # DISPLAYCONFIG_MODE_INFO 64 字节，内容用不到
+        r = user32.QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, byref(n_path), paths, byref(n_mode), modes, None)
+        if r == 0:
+            return [(p.tgtAdapter, p.tgtId) for p in paths[:n_path.value]]
+        if r != 122:  # ERROR_INSUFFICIENT_BUFFER：显示配置刚变过，重取一次
+            raise OSError(f"QueryDisplayConfig={r}")
+    raise OSError("QueryDisplayConfig 多次返回缓冲区不足")
+
+
+def _target_hdr(adapter: _LUID, tid: int) -> tuple[bool, bool]:
+    """返回 (是否支持 HDR, HDR 是否打开)。"""
+    get = ctypes.windll.user32.DisplayConfigGetDeviceInfo
+    i2 = _COLOR_INFO2()
+    i2.header = _DI_HEADER(15, ctypes.sizeof(i2), adapter, tid)
+    if get(byref(i2)) == 0:
+        return bool(i2.value & 0x10), i2.activeColorMode == 2 or bool(i2.value & 0x20)
+    i1 = _COLOR_INFO()
+    i1.header = _DI_HEADER(9, ctypes.sizeof(i1), adapter, tid)
+    if get(byref(i1)) == 0:
+        return bool(i1.value & 0x1), bool(i1.value & 0x2)
+    return False, False
+
+
+def hdr_get() -> bool | None:
+    """有显示器开着 HDR 返回 True；都没开返回 False；没有支持 HDR 的显示器返回 None。"""
+    states = [_target_hdr(a, t) for a, t in _display_targets()]
+    if not any(sup for sup, _ in states):
+        return None
+    return any(on for sup, on in states if sup)
+
+
+def hdr_set(on: bool) -> bool:
+    """所有支持 HDR 的显示器设为 on，返回设置后是否达到目标。"""
+    put = ctypes.windll.user32.DisplayConfigSetDeviceInfo
+    for adapter, tid in _display_targets():
+        sup, cur = _target_hdr(adapter, tid)
+        if not sup or cur == on:
+            continue
+        for typ in (16, 10):  # 先用新接口 SET_HDR_STATE，不认再退回 SET_ADVANCED_COLOR_STATE
+            s = _SET_STATE()
+            s.header = _DI_HEADER(typ, ctypes.sizeof(s), adapter, tid)
+            s.value = 1 if on else 0
+            if put(byref(s)) == 0:
+                break
+    for _ in range(10):  # 切换要一两秒才生效，屏幕会黑一下
+        time.sleep(1)
+        if hdr_get() in (on, None):
+            break
+    time.sleep(2)
+    return hdr_get() == on
+
+
+def _read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def hdr_option_on() -> bool:
+    return bool(_read_json(SETTINGS_FILE, {}).get("hdr_off_during_run", False))
+
+
+def _hdr_turned_off_by_us() -> bool:
+    st = _read_json(HDR_STATE_FILE, {})
+    if not st.get("turned_off"):
+        return False
+    if time.time() - float(st.get("at", 0)) > HDR_STATE_TTL:
+        HDR_STATE_FILE.unlink(missing_ok=True)
+        return False
+    return True
+
+
+def hdr_off_for_run(say=print) -> None:
+    """开跑前：选项打开且 HDR 开着 → 关掉并记下，跑完由 hdr_restore_after_run 打开。出错不影响跑日常。"""
+    if not hdr_option_on():
+        return
+    try:
+        state = hdr_get()
+        if state is None:
+            say("HDR：没有支持 HDR 的显示器，跳过")
+        elif not state:
+            pending = _hdr_turned_off_by_us()
+            if pending:  # 上次关掉后没恢复成（例如中途停了），刷新时间，这次跑完照样打开
+                HDR_STATE_FILE.write_text(json.dumps({"turned_off": True, "at": time.time()}), encoding="utf-8")
+            say("HDR：开跑前已是关闭" + ("（上次关掉后还没打开，跑完会打开）" if pending else "，跑完不动"))
+        elif hdr_set(False):
+            REPO_DATA.mkdir(parents=True, exist_ok=True)
+            HDR_STATE_FILE.write_text(json.dumps({"turned_off": True, "at": time.time()}), encoding="utf-8")
+            say("HDR：已关闭，跑完会重新打开")
+        else:
+            say("HDR：关闭失败，游戏截图颜色可能不对")
+    except Exception as e:  # noqa: BLE001
+        say(f"HDR：关闭出错（忽略，继续）：{e!r}")
+
+
+def hdr_restore_after_run(say=print) -> None:
+    """跑完：只在开跑时由本程序关掉过 HDR 时重新打开。"""
+    if not _hdr_turned_off_by_us():
+        return
+    try:
+        if hdr_set(True):
+            HDR_STATE_FILE.unlink(missing_ok=True)
+            say("HDR：已重新打开")
+        else:
+            say("HDR：重新打开失败，可按 Win+Alt+B 手动打开")
+    except Exception as e:  # noqa: BLE001
+        say(f"HDR：重新打开出错：{e!r}，可按 Win+Alt+B 手动打开")
+
+
 # ---------------- 对外动作 ----------------
 def prepare(say=print) -> None:
     try:
@@ -337,5 +497,10 @@ if __name__ == "__main__":
         print("before:", set_mute(True))
     elif cmd == "unmute":
         print("before:", set_mute(False))
+    elif cmd == "hdr-off":
+        hdr_off_for_run()
+    elif cmd == "hdr-restore":
+        hdr_restore_after_run()
     else:
-        print("muted:", get_mute())
+        print("muted:", get_mute(), "hdr:", hdr_get(), "hdr option:", hdr_option_on(),
+              "turned off by us:", _hdr_turned_off_by_us())
