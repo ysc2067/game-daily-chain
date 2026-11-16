@@ -375,16 +375,22 @@ def _display_targets() -> list[tuple[_LUID, int]]:
 
 
 def _target_hdr(adapter: _LUID, tid: int) -> tuple[bool, bool]:
-    """返回 (是否支持 HDR, HDR 是否打开)。"""
+    """返回 (是否支持 HDR, HDR 是否打开)。
+
+    2026-11-16：显示器关机/断开后 Windows 仍保持 HDR 打开（value=0b10、10bit、activeColorMode=2），
+    但"支持"位变成 0。以前据此判成"没有支持 HDR 的显示器"而跳过，结果整条链在 HDR 下识图全挂。
+    所以：正在开着就一定算支持。"""
     get = ctypes.windll.user32.DisplayConfigGetDeviceInfo
     i2 = _COLOR_INFO2()
     i2.header = _DI_HEADER(15, ctypes.sizeof(i2), adapter, tid)
     if get(byref(i2)) == 0:
-        return bool(i2.value & 0x10), i2.activeColorMode == 2 or bool(i2.value & 0x20)
+        on = i2.activeColorMode == 2 or bool(i2.value & 0x20)
+        return bool(i2.value & 0x10) or on, on
     i1 = _COLOR_INFO()
     i1.header = _DI_HEADER(9, ctypes.sizeof(i1), adapter, tid)
     if get(byref(i1)) == 0:
-        return bool(i1.value & 0x1), bool(i1.value & 0x2)
+        on = bool(i1.value & 0x2)
+        return bool(i1.value & 0x1) or on, on
     return False, False
 
 
@@ -396,12 +402,13 @@ def hdr_get() -> bool | None:
     return any(on for sup, on in states if sup)
 
 
-def hdr_set(on: bool) -> bool:
-    """所有支持 HDR 的显示器设为 on，返回设置后是否达到目标。"""
+def hdr_set(on: bool, force: bool = False) -> bool:
+    """所有支持 HDR 的显示器设为 on，返回设置后是否达到目标。
+    force：不看"支持"位也照样设置（显示器关机时关掉的 HDR，恢复时"支持"位是 0）。"""
     put = ctypes.windll.user32.DisplayConfigSetDeviceInfo
     for adapter, tid in _display_targets():
         sup, cur = _target_hdr(adapter, tid)
-        if not sup or cur == on:
+        if cur == on or not (sup or force):
             continue
         for typ in (16, 10):  # 先用新接口 SET_HDR_STATE，不认再退回 SET_ADVANCED_COLOR_STATE
             s = _SET_STATE()
@@ -414,7 +421,7 @@ def hdr_set(on: bool) -> bool:
         if hdr_get() in (on, None):
             break
     time.sleep(2)
-    return hdr_get() == on
+    return hdr_get() is True if on else hdr_get() in (False, None)
 
 
 def _read_json(path: Path, default):
@@ -456,7 +463,9 @@ def hdr_off_for_run(say=print) -> None:
             HDR_STATE_FILE.write_text(json.dumps({"turned_off": True, "at": time.time()}), encoding="utf-8")
             say("HDR：已关闭，跑完会重新打开")
         else:
-            say("HDR：关闭失败，游戏截图颜色可能不对")
+            # 2026-11-16 实测：显示器关机/断开时 DisplayConfigSetDeviceInfo 返回 50（不支持），关不掉
+            say("HDR：开着但关不掉（显示器关机/断开时 Windows 不让切换），游戏识图大概率失败；"
+                "请在关显示器前先关 HDR（Win+Alt+B）")
     except Exception as e:  # noqa: BLE001
         say(f"HDR：关闭出错（忽略，继续）：{e!r}")
 
@@ -466,7 +475,7 @@ def hdr_restore_after_run(say=print) -> None:
     if not _hdr_turned_off_by_us():
         return
     try:
-        if hdr_set(True):
+        if hdr_set(True, force=True):
             HDR_STATE_FILE.unlink(missing_ok=True)
             say("HDR：已重新打开")
         else:

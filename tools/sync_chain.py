@@ -84,7 +84,13 @@ def export_tasks() -> None:
             print(f"导出计划任务失败：{name}")
             continue
         raw = r.stdout
-        text = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("mbcs")
+        if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            text = raw.decode("utf-16")
+        else:  # 控制台代码页是 65001 时 schtasks 输出 UTF-8，按 GBK 解会乱码/报错（2026-11-16）
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                text = raw.decode("mbcs")
         text = text.replace('encoding="UTF-16"', 'encoding="UTF-8"')
         text = re.sub(r"\s*<Author>[^<]*</Author>", "", text)
         (out / f"{name}.xml").write_text(templatize(text), encoding="utf-8")
