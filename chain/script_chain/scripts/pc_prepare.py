@@ -12,6 +12,7 @@
     python pc_prepare.py prepare   # 静音 + 隐藏监测
     python pc_prepare.py status
     python pc_prepare.py hdr-off | hdr-restore   # 按选项关 HDR / 恢复本程序关掉的 HDR
+    python pc_prepare.py vdisplay-test [秒] | vdisplay-off | vdisplay-status   # HDR 关不掉时的虚拟显示器兜底
 """
 from __future__ import annotations
 
@@ -402,11 +403,57 @@ def hdr_get() -> bool | None:
     return any(on for sup, on in states if sup)
 
 
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _INPUT(ctypes.Structure):
+    class _U(ctypes.Union):
+        _fields_ = [("ki", _KEYBDINPUT), ("pad", ctypes.c_byte * 32)]
+    _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+
+def _press_hdr_hotkey() -> bool:
+    """模拟 Win+Alt+B（Windows 自带的 HDR 开关快捷键，切换一次）。"""
+    seq = [(0x5B, 0), (0x12, 0), (0x42, 0), (0x42, 2), (0x12, 2), (0x5B, 2)]  # LWin、Alt、B 按下再松开
+    arr = (_INPUT * len(seq))()
+    for i, (vk, flags) in enumerate(seq):
+        arr[i].type = 1
+        arr[i].u.ki.wVk = vk
+        arr[i].u.ki.dwFlags = flags
+    return ctypes.windll.user32.SendInput(len(seq), arr, ctypes.sizeof(_INPUT)) == len(seq)
+
+
+def _hdr_reached(on: bool) -> bool:
+    state = hdr_get()
+    return state is True if on else state in (False, None)
+
+
+def _wait_hdr(on: bool, limit: int = 10) -> bool:
+    for _ in range(limit):  # 切换要一两秒才生效，屏幕会黑一下
+        time.sleep(1)
+        if _hdr_reached(on):
+            time.sleep(2)
+            return _hdr_reached(on)
+    return False
+
+
+HDR_LAST_METHOD = ""
+
+
 def hdr_set(on: bool, force: bool = False) -> bool:
-    """所有支持 HDR 的显示器设为 on，返回设置后是否达到目标。
-    force：不看"支持"位也照样设置（显示器关机时关掉的 HDR，恢复时"支持"位是 0）。"""
+    """所有支持 HDR 的显示器设为 on，返回设置后是否达到目标；用了哪种办法记在 HDR_LAST_METHOD。
+    force：不看"支持"位也照样设置（显示器关机时关掉的 HDR，恢复时"支持"位是 0）。
+
+    2026-11-16：显示器按电源键关掉后 DisplayConfigSetDeviceInfo 返回 50（不支持），接口切不动，
+    这时再模拟一次 Win+Alt+B 兜底（显示器开着时实测 0.5 秒生效）。快捷键是"切换"，只在确认
+    还没到目标状态时按一次，按完再核对。"""
+    global HDR_LAST_METHOD
+    HDR_LAST_METHOD = ""
     put = ctypes.windll.user32.DisplayConfigSetDeviceInfo
-    for adapter, tid in _display_targets():
+    targets = _display_targets()
+    for adapter, tid in targets:
         sup, cur = _target_hdr(adapter, tid)
         if cur == on or not (sup or force):
             continue
@@ -416,12 +463,14 @@ def hdr_set(on: bool, force: bool = False) -> bool:
             s.value = 1 if on else 0
             if put(byref(s)) == 0:
                 break
-    for _ in range(10):  # 切换要一两秒才生效，屏幕会黑一下
-        time.sleep(1)
-        if hdr_get() in (on, None):
-            break
-    time.sleep(2)
-    return hdr_get() is True if on else hdr_get() in (False, None)
+    if _wait_hdr(on):
+        HDR_LAST_METHOD = "接口"
+        return True
+    if targets and not _hdr_reached(on) and _press_hdr_hotkey():
+        if _wait_hdr(on):
+            HDR_LAST_METHOD = "Win+Alt+B"
+            return True
+    return False
 
 
 def _read_json(path: Path, default):
@@ -461,27 +510,311 @@ def hdr_off_for_run(say=print) -> None:
         elif hdr_set(False):
             REPO_DATA.mkdir(parents=True, exist_ok=True)
             HDR_STATE_FILE.write_text(json.dumps({"turned_off": True, "at": time.time()}), encoding="utf-8")
-            say("HDR：已关闭，跑完会重新打开")
+            say("HDR：已关闭" + ("（用 Win+Alt+B）" if HDR_LAST_METHOD == "Win+Alt+B" else "") + "，跑完会重新打开")
         else:
-            # 2026-11-16 实测：显示器关机/断开时 DisplayConfigSetDeviceInfo 返回 50（不支持），关不掉
-            say("HDR：开着但关不掉（显示器关机/断开时 Windows 不让切换），游戏识图大概率失败；"
-                "请在关显示器前先关 HDR（Win+Alt+B）")
+            # 2026-11-16 实测：显示器关机/断开时 DisplayConfigSetDeviceInfo 返回 50（不支持），关不掉。
+            # 2026-11-17：改用虚拟显示器兜底（见下方"虚拟显示器"一节）
+            ok, why = vdisplay_start(say)
+            if ok:
+                say("HDR：开着但关不掉（显示器多半关着），改用虚拟显示器（3840x2160，无 HDR）跑，跑完自动删掉")
+            else:
+                say(f"HDR：开着但关不掉，虚拟显示器也没建成（{why}），游戏识图大概率失败；"
+                    "请在关显示器前先关 HDR（Win+Alt+B）")
     except Exception as e:  # noqa: BLE001
         say(f"HDR：关闭出错（忽略，继续）：{e!r}")
 
 
 def hdr_restore_after_run(say=print) -> None:
-    """跑完：只在开跑时由本程序关掉过 HDR 时重新打开。"""
+    """跑完：先删掉开跑时建的虚拟显示器（有的话）；再只在开跑时由本程序关掉过 HDR 时重新打开。"""
+    try:
+        vdisplay_stop(say)
+    except Exception as e:  # noqa: BLE001
+        say(f"虚拟显示器：删除出错：{e!r}")
     if not _hdr_turned_off_by_us():
         return
     try:
         if hdr_set(True, force=True):
             HDR_STATE_FILE.unlink(missing_ok=True)
-            say("HDR：已重新打开")
+            say("HDR：已重新打开" + ("（用 Win+Alt+B）" if HDR_LAST_METHOD == "Win+Alt+B" else ""))
         else:
             say("HDR：重新打开失败，可按 Win+Alt+B 手动打开")
     except Exception as e:  # noqa: BLE001
         say(f"HDR：重新打开出错：{e!r}，可按 Win+Alt+B 手动打开")
+
+
+# ---------------- 虚拟显示器（HDR 关不掉时的兜底） ----------------
+# 2026-11-17：显示器关机/断开一段时间后 HDR 卡在打开、接口和 Win+Alt+B 都切不动。当天早上 UU 远程的虚拟屏
+# 顶替了显示器，HDR 自然没了，游戏全部正常——所以兜底办法是：用 Apollo 自带的 SudoVDA 驱动建一个
+# 3840x2160、无 HDR 的虚拟显示器，临时设成唯一（也就是主）显示器跑日常，跑完删掉，Windows 自动回到原来的设置
+# （只临时应用、不写入显示设置数据库）。普通权限即可。
+#
+# SudoVDA 有看门狗：默认 3 秒内没收到任何请求就删掉所有虚拟显示器。所以由一个后台线程每秒 ping 一次；
+# 进程崩了/被杀了，3 秒后虚拟屏自动消失，不会把电脑留在只有虚拟屏的状态。
+# 线程在建屏的进程里：整条链是千机链运行器进程（Python 步骤在其中 runpy 执行），单独运行是 run_step_task 进程。
+# 控制台"停止"在另一个进程里，靠写 VD_STOP_FILE 通知后台线程删屏。
+VD_STATE_FILE = REPO_DATA / "vdisplay_state.json"
+VD_STOP_FILE = REPO_DATA / "vdisplay_stop"
+VD_MAX = 6 * 3600              # 最长保留时间，超时自己删
+VD_SIZE = (3840, 2160, 60)
+VD_MONITOR_GUID = "{5A1C0DE0-4A4C-4B1D-9A9E-71E0C0DE0001}"  # 固定 GUID：每次是"同一台"显示器，Windows 记得它的缩放
+VD_NAME, VD_SERIAL = b"QJL-VDisplay", b"QJL0001"
+_VD_IFACE = "{E5BCC234-1E0C-418A-A0D4-EF8B7501414D}"         # SudoVDA 设备接口
+_VD_KEY = "_qjl_vdisplay"                                     # sys.modules 里存后台线程（runpy 多次执行也找得到）
+
+
+def _vd_ctl(func: int) -> int:
+    return (0x22 << 16) | (func << 2)  # CTL_CODE(FILE_DEVICE_UNKNOWN, func, METHOD_BUFFERED, FILE_ANY_ACCESS)
+
+
+_VD_ADD, _VD_REMOVE, _VD_RENDER, _VD_PING = map(_vd_ctl, (0x800, 0x801, 0x802, 0x888))
+
+
+class _VD_ADD_IN(ctypes.Structure):
+    _fields_ = [("w", c_uint), ("h", c_uint), ("hz", c_uint), ("guid", GUID),
+                ("name", ctypes.c_char * 14), ("serial", ctypes.c_char * 14)]
+
+
+class _VD_ADD_OUT(ctypes.Structure):
+    _fields_ = [("adapter", _LUID), ("target", c_uint)]
+
+
+class _VD_GUID_IN(ctypes.Structure):
+    _fields_ = [("guid", GUID)]
+
+
+class _VD_LUID_IN(ctypes.Structure):
+    _fields_ = [("luid", _LUID)]
+
+
+class _SP_IFDATA(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("guid", GUID), ("flags", wintypes.DWORD), ("reserved", ctypes.c_size_t)]
+
+
+class _MODE_INFO(ctypes.Structure):  # DISPLAYCONFIG_MODE_INFO（64 字节）；源模式 u = width,height,format,x,y
+    _fields_ = [("infoType", c_uint), ("id", c_uint), ("adapterId", _LUID), ("u", c_uint * 12)]
+
+
+class _ADAPTER_NAME(ctypes.Structure):  # DISPLAYCONFIG_ADAPTER_NAME (4)
+    _fields_ = [("header", _DI_HEADER), ("path", ctypes.c_wchar * 128)]
+
+
+_k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_sapi = ctypes.WinDLL("setupapi", use_last_error=True)
+_k32.CreateFileW.restype = c_void_p
+_k32.CreateFileW.argtypes = [ctypes.c_wchar_p, wintypes.DWORD, wintypes.DWORD, c_void_p, wintypes.DWORD,
+                             wintypes.DWORD, c_void_p]
+_k32.DeviceIoControl.argtypes = [c_void_p, wintypes.DWORD, c_void_p, wintypes.DWORD, c_void_p, wintypes.DWORD,
+                                 POINTER(wintypes.DWORD), c_void_p]
+_k32.CloseHandle.argtypes = [c_void_p]
+_sapi.SetupDiGetClassDevsW.restype = c_void_p
+_sapi.SetupDiGetClassDevsW.argtypes = [POINTER(GUID), ctypes.c_wchar_p, c_void_p, wintypes.DWORD]
+_sapi.SetupDiEnumDeviceInterfaces.argtypes = [c_void_p, c_void_p, POINTER(GUID), wintypes.DWORD, POINTER(_SP_IFDATA)]
+_sapi.SetupDiGetDeviceInterfaceDetailW.argtypes = [c_void_p, POINTER(_SP_IFDATA), c_void_p, wintypes.DWORD,
+                                                   POINTER(wintypes.DWORD), c_void_p]
+_sapi.SetupDiDestroyDeviceInfoList.argtypes = [c_void_p]
+_INVALID = c_void_p(-1).value
+
+
+def _vd_open() -> int:
+    iface = GUID(_VD_IFACE)
+    hdi = _sapi.SetupDiGetClassDevsW(byref(iface), None, None, 0x12)  # DIGCF_PRESENT | DIGCF_DEVICEINTERFACE
+    if hdi in (None, _INVALID):
+        raise OSError(f"SetupDiGetClassDevs 出错 {ctypes.get_last_error()}")
+    try:
+        d = _SP_IFDATA()
+        d.cbSize = ctypes.sizeof(d)
+        if not _sapi.SetupDiEnumDeviceInterfaces(hdi, None, byref(iface), 0, byref(d)):
+            raise OSError("没找到 SudoVDA 虚拟显示驱动（随 Apollo 安装）")
+        buf = ctypes.create_string_buffer(2048)
+        ctypes.cast(buf, POINTER(wintypes.DWORD))[0] = 8  # SP_DEVICE_INTERFACE_DETAIL_DATA_W.cbSize（x64）
+        if not _sapi.SetupDiGetDeviceInterfaceDetailW(hdi, byref(d), buf, 2048, None, None):
+            raise OSError(f"SetupDiGetDeviceInterfaceDetail 出错 {ctypes.get_last_error()}")
+        path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
+    finally:
+        _sapi.SetupDiDestroyDeviceInfoList(hdi)
+    h = _k32.CreateFileW(path, 0xC0000000, 3, None, 3, 0x80, None)
+    if h in (None, _INVALID):
+        raise OSError(f"打开 SudoVDA 设备失败 {ctypes.get_last_error()}")
+    return h
+
+
+def _vd_io(h: int, code: int, inp=None, out=None):
+    n = wintypes.DWORD()
+    ok = _k32.DeviceIoControl(h, code, byref(inp) if inp is not None else None,
+                              ctypes.sizeof(inp) if inp is not None else 0,
+                              byref(out) if out is not None else None,
+                              ctypes.sizeof(out) if out is not None else 0, byref(n), None)
+    if not ok:
+        raise OSError(f"SudoVDA 请求 {code:#x} 出错 {ctypes.get_last_error()}")
+    return out
+
+
+def _query_config(flags: int = 2):
+    """QueryDisplayConfig，返回 (paths, modes) 列表；flags 2=只取活动的，1=全部。"""
+    user32 = ctypes.windll.user32
+    for _ in range(5):
+        n_path, n_mode = c_uint(), c_uint()
+        r = user32.GetDisplayConfigBufferSizes(flags, byref(n_path), byref(n_mode))
+        if r:
+            raise OSError(f"GetDisplayConfigBufferSizes={r}")
+        paths, modes = (_PATH_INFO * n_path.value)(), (_MODE_INFO * n_mode.value)()
+        r = user32.QueryDisplayConfig(flags, byref(n_path), paths, byref(n_mode), modes, None)
+        if r == 0:
+            return list(paths[:n_path.value]), list(modes[:n_mode.value])
+        if r != 122:
+            raise OSError(f"QueryDisplayConfig={r}")
+    raise OSError("QueryDisplayConfig 多次返回缓冲区不足")
+
+
+def _nvidia_adapter() -> _LUID | None:
+    """虚拟屏用 N 卡渲染（游戏也跑在 N 卡上）。"""
+    for p in _query_config(1)[0]:
+        a = _ADAPTER_NAME()
+        a.header = _DI_HEADER(4, ctypes.sizeof(a), p.tgtAdapter, 0)
+        if ctypes.windll.user32.DisplayConfigGetDeviceInfo(byref(a)) == 0 and "VEN_10DE" in a.path.upper():
+            return _LUID(p.tgtAdapter.LowPart, p.tgtAdapter.HighPart)
+    return None
+
+
+def _vd_is(p, ad: int, tid: int) -> bool:
+    return p.tgtAdapter.LowPart == ad and p.tgtId == tid
+
+
+def _vd_active(ad: int, tid: int) -> bool:
+    return any(_vd_is(p, ad, tid) for p in _query_config(2)[0])
+
+
+def _vd_only() -> int:
+    """只留虚拟屏：其它活动显示器先停用（不写入数据库），虚拟屏放到 (0,0) 成为主显示器。返回 SetDisplayConfig 结果。"""
+    k = sys.modules[_VD_KEY]
+    paths, modes = _query_config(2)
+    for p in paths:
+        if _vd_is(p, k.adapter, k.target):
+            if p.srcModeIdx != 0xFFFFFFFF:
+                modes[p.srcModeIdx].u[3] = modes[p.srcModeIdx].u[4] = 0
+        else:
+            p.flags &= ~1  # DISPLAYCONFIG_PATH_ACTIVE
+            p.srcModeIdx = p.tgtModeIdx = 0xFFFFFFFF
+    pa, ma = (_PATH_INFO * len(paths))(*paths), (_MODE_INFO * len(modes))(*modes)
+    # SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_APPLY | SDC_ALLOW_CHANGES
+    return ctypes.windll.user32.SetDisplayConfig(len(paths), pa, len(modes), ma, 0x20 | 0x80 | 0x400)
+
+
+def _vd_keeper(k) -> None:
+    """后台线程：每秒 ping 一次；收到停止（事件/停止文件/超时）就删掉虚拟屏并清理。"""
+    try:
+        while not k.ev.wait(1):
+            if VD_STOP_FILE.exists() or time.time() > k.deadline:
+                break
+            try:
+                _vd_io(k.h, _VD_PING)
+            except OSError:
+                pass
+    finally:
+        try:
+            _vd_io(k.h, _VD_REMOVE, _VD_GUID_IN(GUID(VD_MONITOR_GUID)))
+        except OSError:
+            pass  # 已被看门狗删掉
+        _k32.CloseHandle(k.h)
+        VD_STATE_FILE.unlink(missing_ok=True)
+        VD_STOP_FILE.unlink(missing_ok=True)
+
+
+def _vd_running_here() -> bool:
+    k = sys.modules.get(_VD_KEY)
+    return bool(k and k.thread.is_alive())
+
+
+def vdisplay_start(say=print) -> tuple[bool, str]:
+    """建虚拟屏并设为唯一显示器。返回 (是否成功, 失败原因)。"""
+    import threading
+    import types
+    if _vd_running_here():
+        return True, ""
+    VD_STOP_FILE.unlink(missing_ok=True)  # 上次没被读到的停止文件，别让新线程一启动就退出
+    try:
+        h = _vd_open()
+    except OSError as e:
+        return False, str(e)
+    k = types.ModuleType(_VD_KEY)
+    k.h, k.ev, k.deadline, k.adapter, k.target = h, threading.Event(), time.time() + VD_MAX, 0, 0
+    k.thread = threading.Thread(target=_vd_keeper, args=(k,), name="qjl-vdisplay", daemon=True)
+    sys.modules[_VD_KEY] = k
+    k.thread.start()  # 先起 ping 线程，后面的等待不会被看门狗打断
+    try:
+        nv = _nvidia_adapter()
+        if nv is not None:
+            _vd_io(h, _VD_RENDER, _VD_LUID_IN(nv))
+        w, hgt, hz = VD_SIZE
+        out = _vd_io(h, _VD_ADD, _VD_ADD_IN(w, hgt, hz, GUID(VD_MONITOR_GUID), VD_NAME, VD_SERIAL), _VD_ADD_OUT())
+        k.adapter, k.target = out.adapter.LowPart, out.target
+        for _ in range(20):
+            if _vd_active(k.adapter, k.target):
+                break
+            time.sleep(0.5)
+        else:
+            raise OSError("虚拟屏建好了但 Windows 没启用它")
+        r = _vd_only()
+        if r:
+            raise OSError(f"切成只用虚拟屏失败（SetDisplayConfig={r}）")
+        for _ in range(20):
+            time.sleep(0.5)
+            paths = _query_config(2)[0]
+            if len(paths) == 1 and _vd_is(paths[0], k.adapter, k.target):
+                break
+        else:
+            raise OSError("切成只用虚拟屏后，原来的显示器还在")
+        time.sleep(2)
+        REPO_DATA.mkdir(parents=True, exist_ok=True)
+        VD_STATE_FILE.write_text(json.dumps({"pid": __import__("os").getpid(), "at": time.time(),
+                                             "adapter": k.adapter, "target": k.target}), encoding="utf-8")
+        if hdr_get():  # 正常不会：虚拟屏默认 SDR
+            say("虚拟显示器：建好后 HDR 是开的，再关一次：" + ("成功" if hdr_set(False) else "失败"))
+        return True, ""
+    except Exception as e:  # noqa: BLE001
+        k.ev.set()
+        k.thread.join(10)
+        return False, str(e)
+
+
+def vdisplay_stop(say=print) -> None:
+    """删掉虚拟屏（不管是不是本进程建的），等原来的显示器回来。没有虚拟屏就什么也不做。"""
+    st = _read_json(VD_STATE_FILE, {})
+    k = sys.modules.get(_VD_KEY)
+    if _vd_running_here():
+        ad, tid = k.adapter, k.target
+        k.ev.set()
+        k.thread.join(10)
+    elif st:
+        ad, tid = int(st.get("adapter", 0)), int(st.get("target", 0))
+        VD_STOP_FILE.write_text("stop", encoding="utf-8")  # 建屏的进程里的后台线程看到后会删屏
+        for _ in range(20):
+            if not VD_STATE_FILE.exists() or not _vd_active(ad, tid):
+                break
+            time.sleep(0.5)
+        if not _vd_active(ad, tid):  # 建屏的进程已经没了（看门狗早删了）或刚删完
+            VD_STATE_FILE.unlink(missing_ok=True)
+            VD_STOP_FILE.unlink(missing_ok=True)
+    else:
+        return
+    for _ in range(20):  # 等 Windows 自动恢复原来的显示设置
+        time.sleep(0.5)
+        paths = _query_config(2)[0]
+        if paths and not any(_vd_is(p, ad, tid) for p in paths):
+            break
+    else:
+        if not paths:  # 一个活动显示器都没有：按数据库里保存的设置重新应用（SDC_USE_DATABASE_CURRENT | SDC_APPLY）
+            ctypes.windll.user32.SetDisplayConfig(0, None, 0, None, 0x0F | 0x80)
+    still = _vd_active(ad, tid)
+    say("虚拟显示器：" + ("删除失败，还在用（重启电脑可消失）" if still else "已删除，恢复原来的显示器设置"))
+
+
+def vdisplay_status() -> dict:
+    paths = _query_config(2)[0]
+    st = _read_json(VD_STATE_FILE, {})
+    return {"state": st, "running_here": _vd_running_here(), "stop_file": VD_STOP_FILE.exists(),
+            "active": [(p.tgtAdapter.LowPart, p.tgtId) for p in paths],
+            "vdisplay_active": bool(st) and _vd_active(int(st.get("adapter", 0)), int(st.get("target", 0)))}
 
 
 # ---------------- 对外动作 ----------------
@@ -510,6 +843,18 @@ if __name__ == "__main__":
         hdr_off_for_run()
     elif cmd == "hdr-restore":
         hdr_restore_after_run()
+    elif cmd == "vdisplay-test":  # 建虚拟屏、保持 N 秒（默认 20）、删掉——用来试驱动是否正常
+        secs = float(sys.argv[2]) if len(sys.argv) > 2 else 20
+        ok, why = vdisplay_start()
+        print("vdisplay start:", ok, why, vdisplay_status(), "hdr:", hdr_get())
+        if ok:
+            time.sleep(secs)
+            vdisplay_stop()
+        print("after:", vdisplay_status(), "hdr:", hdr_get())
+    elif cmd == "vdisplay-off":
+        vdisplay_stop()
+    elif cmd == "vdisplay-status":
+        print(vdisplay_status())
     else:
         print("muted:", get_mute(), "hdr:", hdr_get(), "hdr option:", hdr_option_on(),
               "turned off by us:", _hdr_turned_off_by_us())
