@@ -365,6 +365,8 @@ def _display_targets() -> list[tuple[_LUID, int]]:
         r = user32.GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, byref(n_path), byref(n_mode))
         if r:
             raise OSError(f"GetDisplayConfigBufferSizes={r}")
+        if n_path.value == 0:
+            return []
         paths = (_PATH_INFO * n_path.value)()
         modes = ((ctypes.c_byte * 64) * n_mode.value)()  # DISPLAYCONFIG_MODE_INFO 64 字节，内容用不到
         r = user32.QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, byref(n_path), paths, byref(n_mode), modes, None)
@@ -401,6 +403,40 @@ def hdr_get() -> bool | None:
     if not any(sup for sup, _ in states):
         return None
     return any(on for sup, on in states if sup)
+
+
+def displays_headless() -> bool:
+    """桌面上挂着的显示输出下面一个显示器都没有（显示器关久了/断开，Windows 留着一个"无头"的输出）。
+
+    2026-11-19：显示器断开时 \\\\.\\DISPLAY1 仍是 3840x2160、HDR 关，但 EnumDisplayDevices 列不出显示器子设备，
+    PnP 里也没有显示器。此时原神/绝区零/鸣潮/异环全挂（原神卡登录、ZZZ 登录后超时、ok-ww 窗口 visible:False、
+    ok-nte 启动器按钮 color 0.0），11-16 那次同样是显示器不在。UU 远程虚拟屏、我们的虚拟屏都算显示器。"""
+    class DD(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("DeviceName", ctypes.c_wchar * 32),
+                    ("DeviceString", ctypes.c_wchar * 128), ("StateFlags", wintypes.DWORD),
+                    ("DeviceID", ctypes.c_wchar * 128), ("DeviceKey", ctypes.c_wchar * 128)]
+    enum = ctypes.windll.user32.EnumDisplayDevicesW
+    attached = 0
+    i = 0
+    while True:
+        d = DD()
+        d.cb = ctypes.sizeof(d)
+        if not enum(None, i, byref(d), 0):
+            break
+        i += 1
+        if not d.StateFlags & 0x1:  # DISPLAY_DEVICE_ATTACHED_TO_DESKTOP
+            continue
+        attached += 1
+        j = 0
+        while True:
+            m = DD()
+            m.cb = ctypes.sizeof(m)
+            if not enum(d.DeviceName, j, byref(m), 0):
+                break
+            j += 1
+            if m.StateFlags & 0x1 and m.DeviceID:  # DISPLAY_DEVICE_ACTIVE
+                return False
+    return True  # 挂着的输出都没有显示器，或者一个挂着的输出都没有（删虚拟屏后可能出现）
 
 
 class _KEYBDINPUT(ctypes.Structure):
@@ -496,6 +532,15 @@ def _hdr_turned_off_by_us() -> bool:
 
 def hdr_off_for_run(say=print) -> None:
     """开跑前：选项打开且 HDR 开着 → 关掉并记下，跑完由 hdr_restore_after_run 打开。出错不影响跑日常。"""
+    try:  # 2026-11-19：显示器不在（无头）时不管 HDR 选项，直接改用虚拟显示器
+        if displays_headless():
+            ok, why = vdisplay_start(say)
+            if ok:
+                say("显示器：没有检测到显示器（关久了/断开），改用虚拟显示器（3840x2160，无 HDR）跑，跑完自动删掉")
+                return
+            say(f"显示器：没有检测到显示器，虚拟显示器也没建成（{why}），游戏大概率进不去；请别让显示器断电/断开")
+    except Exception as e:  # noqa: BLE001
+        say(f"显示器检测出错（忽略，继续）：{e!r}")
     if not hdr_option_on():
         return
     try:
@@ -657,6 +702,8 @@ def _query_config(flags: int = 2):
         r = user32.GetDisplayConfigBufferSizes(flags, byref(n_path), byref(n_mode))
         if r:
             raise OSError(f"GetDisplayConfigBufferSizes={r}")
+        if n_path.value == 0:  # 一个活动显示器都没有（QueryDisplayConfig 会返回 87）
+            return [], []
         paths, modes = (_PATH_INFO * n_path.value)(), (_MODE_INFO * n_mode.value)()
         r = user32.QueryDisplayConfig(flags, byref(n_path), paths, byref(n_mode), modes, None)
         if r == 0:
@@ -803,8 +850,9 @@ def vdisplay_stop(say=print) -> None:
         if paths and not any(_vd_is(p, ad, tid) for p in paths):
             break
     else:
-        if not paths:  # 一个活动显示器都没有：按数据库里保存的设置重新应用（SDC_USE_DATABASE_CURRENT | SDC_APPLY）
-            ctypes.windll.user32.SetDisplayConfig(0, None, 0, None, 0x0F | 0x80)
+        # 一个活动显示器都没有，或只剩虚拟屏适配器上的空输出（2026-11-19 显示器断开时删屏后实测会这样）：
+        # 按数据库里保存的设置重新应用（SDC_USE_DATABASE_CURRENT | SDC_APPLY）
+        ctypes.windll.user32.SetDisplayConfig(0, None, 0, None, 0x0F | 0x80)
     still = _vd_active(ad, tid)
     say("虚拟显示器：" + ("删除失败，还在用（重启电脑可消失）" if still else "已删除，恢复原来的显示器设置"))
 
