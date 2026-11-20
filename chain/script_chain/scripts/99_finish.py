@@ -21,3 +21,7 @@ try:
     _pc["hdr_restore_after_run"](say)
 except Exception as _e:
     say(f"HDR：收尾出错：{_e!r}，可按 Win+Alt+B 手动打开")
+try:
+    _pc["bt_restore_after_run"](say)  # 开跑时为断开手柄关掉的蓝牙重新打开
+except Exception as _e:
+    say(f"蓝牙：收尾出错：{_e!r}，请在设置里手动打开")

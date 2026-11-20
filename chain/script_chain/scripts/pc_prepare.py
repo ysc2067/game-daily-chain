@@ -12,6 +12,7 @@
     python pc_prepare.py prepare   # 静音 + 隐藏监测
     python pc_prepare.py status
     python pc_prepare.py hdr-off | hdr-restore   # 按选项关 HDR / 恢复本程序关掉的 HDR
+    python pc_prepare.py bt-status | bt-off | bt-restore   # 跑时关蓝牙（断开手柄）/ 恢复本程序关掉的蓝牙
     python pc_prepare.py vdisplay-test [秒] | vdisplay-off | vdisplay-status   # HDR 关不掉时的虚拟显示器兜底
 """
 from __future__ import annotations
@@ -865,6 +866,86 @@ def vdisplay_status() -> dict:
             "vdisplay_active": bool(st) and _vd_active(int(st.get("adapter", 0)), int(st.get("target", 0)))}
 
 
+# ---------------- 蓝牙 ----------------
+# 2026-11-20：白天单独补跑星铁，DualSense 蓝牙手柄连着 → 游戏进手柄模式（开始界面提示变成"✕ 点击进入"），
+# 三月七的鼠标点击进不去，连卡 4 次"无法切换到 主界面"；关掉手柄后立即正常。
+# 用户要求：开跑前关掉电脑蓝牙，跑完再打开。和 HDR 一样只恢复本程序关掉的那一次。
+# 用 WinRT Windows.Devices.Radios（等于设置里的蓝牙开关，普通权限即可），由 Windows PowerShell 5.1 调用。
+BT_STATE_FILE = REPO_DATA / "bt_state.json"
+BT_STATE_TTL = 12 * 3600
+
+_BT_PS = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }
+[Windows.Devices.Radios.Radio, Windows.System.Devices, ContentType = WindowsRuntime] | Out-Null
+[Windows.Devices.Radios.RadioAccessStatus, Windows.System.Devices, ContentType = WindowsRuntime] | Out-Null
+Await ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null
+$radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
+$bt = $radios | Where-Object { $_.Kind -eq 'Bluetooth' } | Select-Object -First 1
+if (-not $bt) { 'state=None'; exit 0 }
+if ($Want -in 'On', 'Off') { Await ($bt.SetStateAsync($Want)) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null; Start-Sleep -Milliseconds 500 }
+"state=$($bt.State)"
+"""
+
+
+def _bt_call(want: str = "get") -> str | None:
+    """want: get / On / Off。返回调用后的状态 On / Off / None（没有蓝牙），失败抛异常。"""
+    import base64
+    import subprocess
+    script = f"$Want = '{want}'\n" + _BT_PS
+    enc = base64.b64encode(script.encode("utf-16-le")).decode()
+    r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", enc],
+                       capture_output=True, timeout=60, creationflags=0x08000000)  # CREATE_NO_WINDOW
+    out = r.stdout.decode("utf-8", "replace") + r.stderr.decode("gbk", "replace")
+    m = re.search(r"state=(\w+)", out)
+    if not m:
+        raise RuntimeError(f"PowerShell 返回 {r.returncode}：{out.strip()[:200]}")
+    return None if m.group(1) == "None" else m.group(1)
+
+
+def bt_off_for_run(say=print) -> None:
+    """开跑前：蓝牙开着就关掉并记下（断开手柄，免得游戏进手柄模式点不动），跑完由 bt_restore_after_run 打开。"""
+    try:
+        state = _bt_call()
+        if state is None:
+            return
+        if state != "On":
+            st = _read_json(BT_STATE_FILE, {})
+            pending = st.get("turned_off") and time.time() - float(st.get("at", 0)) <= BT_STATE_TTL
+            if pending:  # 上次关掉后没恢复成，刷新时间，这次跑完照样打开
+                BT_STATE_FILE.write_text(json.dumps({"turned_off": True, "at": time.time()}), encoding="utf-8")
+            say("蓝牙：开跑前已是关闭" + ("（上次关掉后还没打开，跑完会打开）" if pending else "，跑完不动"))
+            return
+        if _bt_call("Off") == "Off":
+            REPO_DATA.mkdir(parents=True, exist_ok=True)
+            BT_STATE_FILE.write_text(json.dumps({"turned_off": True, "at": time.time()}), encoding="utf-8")
+            say("蓝牙：已关闭（断开手柄等蓝牙设备），跑完会重新打开")
+        else:
+            say("蓝牙：关闭失败，连着手柄的话星铁可能卡在点击进入")
+    except Exception as e:  # noqa: BLE001
+        say(f"蓝牙：关闭出错（忽略，继续）：{e!r}")
+
+
+def bt_restore_after_run(say=print) -> None:
+    """跑完：只在开跑时由本程序关掉过蓝牙时重新打开。"""
+    st = _read_json(BT_STATE_FILE, {})
+    if not st.get("turned_off"):
+        return
+    if time.time() - float(st.get("at", 0)) > BT_STATE_TTL:
+        BT_STATE_FILE.unlink(missing_ok=True)
+        return
+    try:
+        if _bt_call("On") == "On":
+            BT_STATE_FILE.unlink(missing_ok=True)
+            say("蓝牙：已重新打开")
+        else:
+            say("蓝牙：重新打开失败，请在设置里手动打开")
+    except Exception as e:  # noqa: BLE001
+        say(f"蓝牙：重新打开出错：{e!r}，请在设置里手动打开")
+
+
 # ---------------- 对外动作 ----------------
 def prepare(say=print) -> None:
     try:
@@ -891,6 +972,12 @@ if __name__ == "__main__":
         hdr_off_for_run()
     elif cmd == "hdr-restore":
         hdr_restore_after_run()
+    elif cmd == "bt-status":
+        print("bluetooth:", _bt_call(), _read_json(BT_STATE_FILE, {}))
+    elif cmd == "bt-off":
+        bt_off_for_run()
+    elif cmd == "bt-restore":
+        bt_restore_after_run()
     elif cmd == "vdisplay-test":  # 建虚拟屏、保持 N 秒（默认 20）、删掉——用来试驱动是否正常
         secs = float(sys.argv[2]) if len(sys.argv) > 2 else 20
         ok, why = vdisplay_start()

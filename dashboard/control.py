@@ -72,6 +72,7 @@ def restore_hdr() -> None:
     try:
         pc = runpy.run_path(str(paths.CHAINER_DIR / "config" / "script_chain" / "scripts" / "pc_prepare.py"))
         pc["hdr_restore_after_run"](lambda _msg: None)
+        pc["bt_restore_after_run"](lambda _msg: None)  # 开跑时关掉的蓝牙也打开
     except Exception:
         pass
 
