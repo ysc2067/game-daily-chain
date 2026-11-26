@@ -105,6 +105,7 @@ def set_mute(mute: bool) -> bool:
 
 # ---------------- 按键 ----------------
 VK_NEXT = 0x22  # PageDown
+VK_PRIOR = 0x21  # PageUp
 KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
 INPUT_KEYBOARD = 1
@@ -960,6 +961,18 @@ def prepare(say=print) -> None:
         say(f"按 PageDown 失败（忽略，继续）：{e!r}")
 
 
+def show_osd(say=print) -> None:
+    """跑完按 PageUp 把 Afterburner 性能监测调出来（用户要求，2026-11-26）。
+
+    Afterburner 里 PageUp 是"显示 OSD"（OSDOnHotkey=00080021h），不是开关键，多按也不会反而隐藏。
+    """
+    try:
+        n = press_key(VK_PRIOR)
+        say("已按 PageUp 显示 Afterburner 性能监测" if n == 2 else f"按 PageUp 失败（SendInput={n}）")
+    except Exception as e:  # noqa: BLE001
+        say(f"按 PageUp 失败（忽略）：{e!r}")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "prepare":
@@ -972,6 +985,8 @@ if __name__ == "__main__":
         hdr_off_for_run()
     elif cmd == "hdr-restore":
         hdr_restore_after_run()
+    elif cmd == "show-osd":
+        show_osd()
     elif cmd == "bt-status":
         print("bluetooth:", _bt_call(), _read_json(BT_STATE_FILE, {}))
     elif cmd == "bt-off":

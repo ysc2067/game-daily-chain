@@ -44,6 +44,7 @@ def main() -> int:
         if pc:
             pc["hdr_restore_after_run"](print)
             pc["bt_restore_after_run"](print)
+            pc["show_osd"](print)  # PageUp 调出 Afterburner 性能监测
 
 
 def _clean_env() -> dict:

@@ -25,3 +25,7 @@ try:
     _pc["bt_restore_after_run"](say)  # 开跑时为断开手柄关掉的蓝牙重新打开
 except Exception as _e:
     say(f"蓝牙：收尾出错：{_e!r}，请在设置里手动打开")
+try:
+    _pc["show_osd"](say)  # 按 PageUp 把开跑时隐藏的 Afterburner 性能监测调出来
+except Exception as _e:
+    say(f"按 PageUp 出错：{_e!r}")
