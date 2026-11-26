@@ -53,6 +53,7 @@ class Step:
     hard_fail: str = ""
     wrapper_result: str = ""       # 成功 / 失败
     zzz_failed: bool = False
+    maint: bool = False            # mab 输出里出现"停服维护中"
 
     def add(self, time, text, level="info"):
         self.events.append(Event(time, text, level))
@@ -76,7 +77,9 @@ def _finalize_step(step: Step, end_time: str) -> None:
     if step.kind == "skipped":
         step.status = "skipped"
         return
-    if step.timeout:
+    if step.maint:  # 优先于超时/被关闭：维护时 mab 要么空等到超时，要么被守护进程提前结束
+        step.status, step.reason = "failed", "游戏停服维护中（或需在启动器里更新）"
+    elif step.timeout:
         step.status, step.reason = "timeout", step.reason or "超过运行时间上限"
     elif step.hard_fail:
         step.status, step.reason = "failed", step.hard_fail
@@ -117,7 +120,11 @@ def _handle_script_output(step: Step, time: str, text: str) -> None:
             step.reason = msg.split("失败：", 1)[1].split("，用时")[0]
         step.add(time, msg, level)
         return
-    if "指令[ 一条龙 ] 执行失败" in text:
+    if "停服维护中" in text:  # mab：崩坏3停服维护/需前往客户端更新，会每秒刷几行
+        if not step.maint:
+            step.maint = True
+            step.add(time, "游戏停服维护中（或需在启动器里更新）", "bad")
+    elif "指令[ 一条龙 ] 执行失败" in text:
         step.zzz_failed = True
         step.add(time, "一条龙执行失败", "bad")
     elif "指令[ 一条龙 ] 执行成功" in text:
@@ -254,7 +261,7 @@ def parse(text: str, date: str, runner_alive: bool = False) -> list[dict]:
         d = asdict(r)
         d["running"] = bool(runner_alive and r is runs[-1] and not r.finished)
         for s in d["steps"]:
-            for k in ("closed", "timeout", "hard_fail", "wrapper_result", "zzz_failed"):
+            for k in ("closed", "timeout", "hard_fail", "wrapper_result", "zzz_failed", "maint"):
                 s.pop(k, None)
         out.append(d)
     return out

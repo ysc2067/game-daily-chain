@@ -7,7 +7,10 @@
 - 日志出现 "Successfully Executed Task" 视为成功；
 - 子进程提前退出（如鸣潮更新后游戏重启导致 ok 退出）视为失败，清理后重试；
 - 单次运行超时，或异环启动器长时间找不到"开始游戏"按钮，视为卡死，清理后重试；
-- 异环启动器正在下载游戏更新时不判卡死，等下载完成后重启启动器再试。
+- 异环启动器正在下载游戏更新时不判卡死，等下载完成后重启启动器再试；
+- 游戏停服维护（屏幕中间弹"服务器维护中，预计 X 点开启"）：游戏开着时定期截屏 OCR，
+  认出来就立即结束、不再重试（重试也进不去，2026-11-26 异环因此白等 33 分钟），
+  并且不把这次失败记成"新版本有问题"，免得开跑前的自动更新器误回滚。
 
 每次尝试前后都会清理本游戏安装目录下的残留进程（游戏、启动器）。
 运行记录追加写入同目录的 daily_retry.log。
@@ -44,6 +47,8 @@ PROFILES = {
         # 按名字启动走另一条代码路径，不受影响。
         "task": "DailyTask",
         "game_dirs": [r"{{GAME_WW}}"],
+        "game_exe": "Client-Win64-Shipping.exe",
+        "login_stuck_mark": None,
         "attempts": 2,
         "attempt_timeout": 30 * 60,
         "stuck_mark": None,
@@ -54,6 +59,10 @@ PROFILES = {
         "label": "异环",
         "task": "2",
         "game_dirs": [r"{{GAME_NTE}}"],
+        "game_exe": "HTGame.exe",
+        # 没登录时 ok-nte 每 3 秒点一次"进入游戏"并打这行；平时一天 1~4 次，
+        # 停服维护那天（11-26）30 分钟打了 511 次。连续 60 次（约 3 分钟）视为卡在登录界面。
+        "login_stuck_mark": ("found login_setting", 60),
         "attempts": 2,
         "attempt_timeout": 30 * 60,
         # ok-nte 找不到启动器按钮时每 2 分钟打一次这行，连续 4 次（约 8 分钟）视为卡死
@@ -71,6 +80,17 @@ PROFILE = PROFILES[APP_NAME]
 TOTAL_LIMIT = 80 * 60
 UPDATE_EXTRA_LIMIT = 50 * 60  # 启动器下载更新时，单次尝试最多额外等待的时间
 POLL = 5
+
+# 停服维护检查：游戏进程在时每分钟截一次主屏中间区域做 OCR（ok 自带的 onnxocr，单次约 0.1 秒）。
+# 只在每次尝试的前 20 分钟（登录阶段）查，之后只在判超时/卡登录前再查一次，
+# 避免进游戏后邮件、公告里的字误判。只认"维护中"：启动器公告"停服维护公告"之类不算。
+MAINT_RE = re.compile(r"维护中")
+MAINT_TIME_RE = re.compile(r"预计[^，。！!,]{0,12}?(?:开启|开服|开放|结束|恢复)")
+MAINT_CHECK_INTERVAL = 60
+MAINT_CHECK_WINDOW = 20 * 60
+SHOT_DIR = INSTALL_ROOT / "automation"
+_ocr = None
+_ocr_broken = False
 
 
 def log(msg: str) -> None:
@@ -157,7 +177,84 @@ def launcher_downloading(since: float = 0) -> bool:
     return text.rfind("patcherResUpdateFinsh") < start
 
 
-def run_attempt(n: int, deadline: float) -> bool:
+def game_running() -> bool:
+    name = PROFILE["game_exe"].lower()
+    for p in psutil.process_iter(["name", "exe"]):
+        if (p.info.get("name") or "").lower() == name and _under(p.info.get("exe"), PROFILE["game_dirs"]):
+            return True
+    return False
+
+
+def game_in_foreground() -> bool:
+    """最前面的窗口是不是游戏。别的窗口（如 Claude、控制台）压在上面时不截屏判断，
+    否则窗口里恰好有"维护中"字样就会误判（实测 Claude 对话窗口就能触发）。"""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return False
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    try:
+        return psutil.Process(pid.value).name().lower() == PROFILE["game_exe"].lower()
+    except psutil.Error:
+        return False
+
+
+def _ocr_texts(image) -> list[str]:
+    global _ocr
+    import numpy as np
+    if _ocr is None:
+        import logging
+        from onnxocr.onnx_paddleocr import ONNXPaddleOcr
+        quiet = logging.getLogger("daily_retry.ocr")
+        quiet.addHandler(logging.NullHandler())
+        quiet.propagate = False
+        # onnxocr 把 openvino 模型缓存放在"当前目录\cache"，借用 ok 自己的 working 目录
+        old_cwd = os.getcwd()
+        try:
+            os.chdir(APP_ROOT / "working")
+            _ocr = ONNXPaddleOcr(logger=quiet, use_angle_cls=False, use_openvino=True)
+        finally:
+            os.chdir(old_cwd)
+    w, h = image.size
+    crop = image.convert("RGB").crop((int(w * .2), int(h * .25), int(w * .8), int(h * .75)))
+    crop.thumbnail((1280, 1280))
+    res = _ocr.ocr(np.array(crop)[:, :, ::-1])
+    return [r[1][0] for r in (res[0] if res and res[0] else [])]
+
+
+def check_maintenance(image=None) -> str | None:
+    """看屏幕中间有没有"维护中"弹窗；有就存一张截图并返回原因文字。出任何错都当没看到。"""
+    global _ocr_broken
+    if _ocr_broken:
+        return None
+    try:
+        if image is None:
+            from PIL import ImageGrab
+            image = ImageGrab.grab()
+        text = "".join(_ocr_texts(image))
+    except Exception as e:  # noqa: BLE001  截图/OCR 不可用时退回原来的超时逻辑
+        _ocr_broken = True
+        log(f"停服维护检查不可用，跳过：{type(e).__name__}: {e}")
+        return None
+    if not MAINT_RE.search(text):
+        return None
+    try:
+        shot = image.convert("RGB")
+        shot.thumbnail((1920, 1920))
+        path = SHOT_DIR / f"maintenance_{datetime.datetime.now():%Y%m%d-%H%M%S}.jpg"
+        shot.save(path, quality=85)
+        log(f"停服维护截图：{path}")
+    except OSError:
+        pass
+    m = MAINT_TIME_RE.search(text)
+    return f"游戏停服维护中（{m.group(0)}）" if m else "游戏停服维护中"
+
+
+def run_attempt(n: int, deadline: float) -> str:
+    """返回 "ok" / "fail" / "maintenance"。"""
     cleanup(f"第 {n} 次运行前")
     offset = OK_LOG.stat().st_size if OK_LOG.exists() else 0
     cmd = [str(PYTHONW), "-I", str(BOOTSTRAP), "-t", PROFILE["task"], "-e"]
@@ -170,6 +267,9 @@ def run_attempt(n: int, deadline: float) -> bool:
     update_deadline = min(started + PROFILE["attempt_timeout"] + UPDATE_EXTRA_LIMIT, deadline)
     seen_success = False
     stuck_count = 0
+    login_count = 0
+    last_maint_check = started
+    maintenance = None
     waiting_update_logged = False
     result_reason = ""
 
@@ -183,6 +283,8 @@ def run_attempt(n: int, deadline: float) -> bool:
             seen_success = True
         if PROFILE["stuck_mark"]:
             stuck_count += text.count(PROFILE["stuck_mark"][0])
+        if PROFILE["login_stuck_mark"]:
+            login_count += text.count(PROFILE["login_stuck_mark"][0])
 
         if child.poll() is not None:
             # 给 ok 一点时间把最后的日志刷到文件
@@ -209,7 +311,19 @@ def run_attempt(n: int, deadline: float) -> bool:
             if PROFILE["stuck_mark"] and stuck_count >= PROFILE["stuck_mark"][1]:
                 result_reason = f"启动器 {stuck_count} 次找不到开始游戏按钮"
                 break
-            if now > attempt_deadline:
+            login_stuck = bool(PROFILE["login_stuck_mark"]) and login_count >= PROFILE["login_stuck_mark"][1]
+            timed_out = now > attempt_deadline
+            # 维护检查：前 20 分钟每分钟一次；卡登录/超时要结束这次尝试前再查一次
+            if (login_stuck or timed_out or (now - last_maint_check >= MAINT_CHECK_INTERVAL
+                                             and now - started <= MAINT_CHECK_WINDOW)):
+                last_maint_check = now
+                if game_running() and game_in_foreground() and (maintenance := check_maintenance()):
+                    result_reason = maintenance
+                    break
+            if login_stuck:
+                result_reason = f"卡在登录界面进不去（ok 点了 {login_count} 次进入游戏）"
+                break
+            if timed_out:
                 result_reason = f"单次运行超过 {int(now - started) // 60} 分钟"
                 break
         time.sleep(POLL)
@@ -222,9 +336,9 @@ def run_attempt(n: int, deadline: float) -> bool:
         log(f"任务统计：{stats}")
     if seen_success:
         log(f"第 {n} 次运行成功（{result_reason}，用时 {minutes:.1f} 分钟）")
-        return True
+        return "ok"
     log(f"第 {n} 次运行失败：{result_reason}，用时 {minutes:.1f} 分钟")
-    return False
+    return "maintenance" if maintenance else "fail"
 
 
 def seconds_until_reset(now: datetime.datetime | None = None) -> float:
@@ -251,37 +365,54 @@ def main() -> int:
     wait_for_daily_reset()  # 等待时间不计入 TOTAL_LIMIT（千机链里该步骤超时已留出余量）
     begin = time.time()
     deadline = begin + TOTAL_LIMIT
-    ok = False
+    status = "fail"
     for n in range(1, PROFILE["attempts"] + 1):
         if time.time() > deadline - 120:
             log("剩余时间不足，放弃重试")
             break
-        ok = run_attempt(n, deadline)
-        if ok:
+        status = run_attempt(n, deadline)
+        if status == "ok":
+            break
+        if status == "maintenance":
+            log("游戏在停服维护，重试也进不去，不再重试；维护结束后请在控制台单独补跑")
             break
         if n < PROFILE["attempts"]:
             time.sleep(10)
+    ok = status == "ok"
     cleanup("运行结束")
     log(f"结束：{'成功' if ok else '失败'}，总用时 {(time.time() - begin) / 60:.1f} 分钟")
-    record_result(ok)
+    record_result(ok, maintenance=status == "maintenance")
     return 0 if ok else 1
 
 
-def record_result(ok: bool) -> None:
-    """供开跑前的自动更新器判断：刚更新的版本是否运行失败、需要回滚。"""
+def record_result(ok: bool, maintenance: bool = False) -> None:
+    """供开跑前的自动更新器判断：刚更新的版本是否运行失败、需要回滚。
+
+    停服维护导致的失败记 ok=None（不是新版本的问题，自动更新器只在 ok 为 False 时回滚）。
+    """
     import json
+    data = {"version": None, "ok": None if maintenance else ok, "time": datetime.datetime.now().isoformat()}
+    if maintenance:
+        data["reason"] = "maintenance"
     try:
-        version = json.loads((APP_ROOT / "app.json").read_text(encoding="utf-8")).get("current_version")
+        data["version"] = json.loads((APP_ROOT / "app.json").read_text(encoding="utf-8")).get("current_version")
         (INSTALL_ROOT / "automation" / "last_result.json").write_text(
-            json.dumps({"version": version, "ok": ok, "time": datetime.datetime.now().isoformat()},
-                       ensure_ascii=False),
-            encoding="utf-8",
-        )
+            json.dumps(data, ensure_ascii=False), encoding="utf-8")
     except (OSError, ValueError):
         pass
 
 
 if __name__ == "__main__":
+    if "--check-maint" in sys.argv:  # 调试：--check-maint [图片]，不给图片就截当前屏幕
+        i = sys.argv.index("--check-maint")
+        img = None
+        if len(sys.argv) > i + 1:
+            from PIL import Image
+            img = Image.open(sys.argv[i + 1])
+        SHOT_DIR = Path(os.environ.get("TEMP", str(SHOT_DIR)))  # 测试的截图和日志不放进正式目录
+        RUN_LOG = SHOT_DIR / "check_maint_test.log"
+        print("maintenance=", check_maintenance(img))
+        sys.exit(0)
     if "--check" in sys.argv:
         print(APP_NAME, PROFILE["label"], PYTHONW.exists(), BOOTSTRAP.exists(), OK_LOG.exists(),
               "downloading=", launcher_downloading())

@@ -78,6 +78,40 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(step["status"], "partial")
         self.assertEqual(step["failures"], ["乐土每周商店购买"])
 
+    def test_mab_maintenance_killed_early(self):
+        text = (HEAD + L("06:32:02", "脚本进程启动成功 D:\mab\mab.exe")
+                + S("06:32:27", "[2026-11-26 06:32:27,762][INFO][logoutput_widget.py][L416][_render_runtime_log_entry] | [INFO] 停服维护中")
+                + S("06:32:28", "[2026-11-26 06:32:28,093][INFO][logoutput_widget.py][L416][_render_runtime_log_entry] | [INFO] 崩坏三需前往客户端进行更新或是停服维护中")
+                + L("06:33:13", "游戏或脚本被关闭 崩坏3")
+                + L("06:33:14", "已完成全部脚本"))
+        step = lp.parse(text, "2026-11-26")[0]["steps"][0]
+        self.assertEqual(step["status"], "failed")
+        self.assertIn("停服维护", step["reason"])
+        self.assertEqual(sum("停服维护" in e["text"] for e in step["events"]), 1)
+
+    def test_mab_maintenance_timeout_shows_reason(self):
+        text = (HEAD + L("06:32:02", "脚本进程启动成功 D:\mab\mab.exe")
+                + S("06:32:27", "[2026-11-26 06:32:27,762][INFO][x.py][L1][f] | [INFO] 停服维护中")
+                + L("07:02:03", "脚本运行超时 mab.exe")
+                + L("07:02:04", "已完成全部脚本"))
+        step = lp.parse(text, "2026-11-26")[0]["steps"][0]
+        self.assertEqual(step["status"], "failed")
+        self.assertIn("停服维护", step["reason"])
+
+    def test_wrapper_maintenance_no_retry(self):
+        text = (HEAD + L("05:58:32", "脚本进程启动成功 D:\ok-nte\python\ok-nte-daily.exe")
+                + S("05:58:32", "2026-11-26 05:58:32 [异环] 第 1 次运行开始：x")
+                + S("06:03:00", "2026-11-26 06:03:00 [异环] 停服维护截图：D:\ok-nte\automation\maintenance_20261126-060300.jpg")
+                + S("06:03:00", "2026-11-26 06:03:00 [异环] 第 1 次运行失败：游戏停服维护中（预计11点开启），用时 4.5 分钟")
+                + S("06:03:00", "2026-11-26 06:03:00 [异环] 游戏在停服维护，重试也进不去，不再重试；维护结束后请在控制台单独补跑")
+                + S("06:03:03", "2026-11-26 06:03:03 [异环] 结束：失败，总用时 4.5 分钟")
+                + L("06:03:04", "脚本被关闭 异环")
+                + L("06:03:05", "已完成全部脚本"))
+        step = lp.parse(text, "2026-11-26")[0]["steps"][0]
+        self.assertEqual(step["status"], "failed")
+        self.assertEqual(step["attempts"], 1)
+        self.assertEqual(step["reason"], "游戏停服维护中（预计11点开启）")
+
     def test_zzz_onedragon_failure(self):
         text = (HEAD + L("05:01:15", "脚本进程启动成功 D:\\ZZZ-OD\\OneDragon-Launcher.exe")
                 + S("05:05:04", "[05:05:04.877] [operation.py 702] [ERROR]: 指令[ 一条龙 ] 执行失败 返回状态 执行超时")

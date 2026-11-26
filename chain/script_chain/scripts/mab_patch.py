@@ -8,6 +8,10 @@
 开跑前打的补丁会在这一步被覆盖（2026-11-10 实际发生：更新到 v1.13.18，当天该任务又失败）。
 所以除了开跑前打一次，还要在 mab 运行期间盯着文件，被覆盖后立刻补回，赶在它加载资源之前。
 
+顺带：守护进程同时盯 mab 的 debug 目录下的 gui.log。游戏停服维护（或需在启动器里更新）时 mab 会
+一直刷"停服维护中"直到 30 分钟超时（2026-11-26 实际发生），持续 45 秒就直接结束 mab 和游戏，
+链提前进入下一步；控制台据 mab 输出里的"停服维护中"把这一步标成失败。
+
 用法：
     被 02_update.py / run_step_task.py 用 runpy 加载：patch(say)、spawn_watcher(wait_seconds)
     守护进程：mab-watch.exe -I mab_patch.py --watch [等待 mab 出现的秒数]
@@ -28,6 +32,10 @@ TARGET = 60
 WATCH_EXE = r"{{OK_WW}}\data\apps\ok-ww\python\mab-watch.exe"
 LOG = r"{{CHAINER}}\.log\chain_cleanup.log"
 MAB_PROCESS = "mab.exe"
+GAME_PROCESS = "BH3.exe"
+GUI_LOG = os.path.join(MAB_DIR, "debug", "gui.log")
+MAINT_MARK = "停服维护中".encode("utf-8")
+MAINT_GRACE = 45  # 维护提示持续刷这么多秒才动手，避免偶发一行就杀
 
 
 def _log(msg: str) -> None:
@@ -98,6 +106,52 @@ def _mab_running() -> bool:
     return False
 
 
+class MaintWatch:
+    """跟踪 gui.log 新增内容，"停服维护中"持续刷 MAINT_GRACE 秒返回 True（只触发一次）。"""
+
+    def __init__(self, path: str = GUI_LOG):
+        self.path = path
+        try:
+            self.offset = os.path.getsize(path)  # 只看 mab 这次启动之后写的
+        except OSError:
+            self.offset = 0
+        self.first = self.last = None
+        self.fired = False
+
+    def poll(self, now: float) -> bool:
+        if self.fired:
+            return False
+        try:
+            size = os.path.getsize(self.path)
+            if size < self.offset:  # 日志被轮转
+                self.offset = 0
+            with open(self.path, "rb") as f:
+                f.seek(self.offset)
+                data = f.read()
+            self.offset += len(data)
+        except OSError:
+            return False
+        if MAINT_MARK in data:
+            self.first = self.first or now
+            self.last = now
+        if self.first and now - self.first >= MAINT_GRACE and now - self.last < 15:
+            self.fired = True
+            return True
+        return False
+
+
+def _kill_mab_and_game() -> None:
+    import psutil
+    targets = {MAB_PROCESS.lower(), GAME_PROCESS.lower()}
+    for p in psutil.process_iter(["name"]):
+        if (p.info["name"] or "").lower() in targets:
+            try:
+                p.kill()
+            except psutil.Error:
+                subprocess.run(["taskkill", "/f", "/pid", str(p.pid)], capture_output=True,
+                               creationflags=0x08000000)
+
+
 def watch(wait_seconds: int) -> None:
     """等 mab 出现；出现后每 0.1 秒看一次文件，被覆盖就补回；mab 退出 60 秒后结束。"""
     deadline = time.time() + wait_seconds
@@ -106,14 +160,23 @@ def watch(wait_seconds: int) -> None:
     last_sig = None
     last_proc_check = 0.0
     alive = False
+    maint = None
+    last_maint_check = 0.0
     while True:
         now = time.time()
+        if maint and alive and now - last_maint_check >= 2:
+            last_maint_check = now
+            if maint.poll(now):
+                _log("[崩坏3] 游戏停服维护中（或需要在启动器里更新），mab 一直进不去，已提前结束 mab 和游戏；"
+                     "维护结束后请单独补跑")
+                _kill_mab_and_game()
         if now - last_proc_check > (1.0 if seen else 2.0):
             alive = _mab_running()
             last_proc_check = now
             if alive:
                 if not seen:
                     _log("[崩坏3 补丁] mab 已启动，开始守护乐土商店补丁")
+                    maint = MaintWatch()
                 seen, gone_since = True, None
             elif seen:
                 gone_since = gone_since or now
