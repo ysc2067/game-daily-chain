@@ -33,7 +33,7 @@ TOOLS = {
     "ZZZ-OD": ("ZZZ_OD", "config", [
         "env.yml", "custom.yml", "one_dragon.yml", "project.yml", "model.yml", "pip.yml",
         "01/*.yml", "01/one_dragon/*.yml", "01/*/*.yml"]),
-    "March7th": ("M7", "", ["config.yaml"]),
+    "March7th": ("M7", "userdata", ["config.yaml"]),
     "mab": ("MAB", "config", ["config.json", "maa_option.json", "multi_config.json", "configs/*", "configs/*/*"]),
     "ok-ww": ("OK_WW", r"data\apps\ok-ww\working\configs", ["*.json", "custom_chars/*"]),
     "ok-nte": ("OK_NTE", r"data\apps\ok-nte\working\configs", ["*.json"]),

@@ -119,7 +119,11 @@ def update_march7th():
     _m7_say(f"发现新版本 {current} -> {latest}，开始更新")
     _m7_kill_apps()
 
-    log_path = os.path.join(M7_DIR, "logs", f"{datetime.date.today():%Y-%m-%d}.log")
+    # v2026.11.30 起日志搬到 userdata/logs（2026-11-29 自动迁移），旧版在 logs
+    log_dir = os.path.join(M7_DIR, "userdata", "logs")
+    if not os.path.isdir(log_dir):
+        log_dir = os.path.join(M7_DIR, "logs")
+    log_path = os.path.join(log_dir, f"{datetime.date.today():%Y-%m-%d}.log")
     offset = os.path.getsize(log_path) if os.path.exists(log_path) else 0
     started = time.time()
     proc = subprocess.Popen([M7_UPDATER], cwd=M7_DIR)

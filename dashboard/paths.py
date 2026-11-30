@@ -66,7 +66,7 @@ GAMES = {
     "StarRail.exe": {
         "label": "星穹铁道", "tool": "三月七",
         "icon_exe": _MHY + r"\Star Rail Game\StarRail.exe",
-        "logs": [{"current": _M7 + r"\logs\{date}.log"}],
+        "logs": [{"current": _M7 + r"\userdata\logs\{date}.log"}],
     },
     "Client-Win64-Shipping.exe": {
         "label": "鸣潮", "tool": "ok-ww",
