@@ -38,6 +38,11 @@ ENTERED_MARK = "一条龙任务执行"
 DOMAIN_START = "自动秘境任务：执行"
 DOMAIN_DONE = "结束自动秘境"
 DOMAIN_TIMEOUT = "前往目标位置处超时"
+# 2026-12-01：地脉花打到一半回血，被传送到须弥神像后没回到蒙德就接着走原路线，自动地脉花报错退出，
+# 一条龙照常走完却报成功（11-17/19/29 也有同类失败）。出现失败标记就算这次运行失败；
+# "领取奖励失败"可能是树脂用完或背包满了，重跑没用，只报失败、不重试。
+LEYLINE_FAIL = "自动地脉花执行失败:"
+LEYLINE_CLAIM_FAIL = "领取奖励失败"
 ATTEMPTS = 2
 ENTER_LIMIT = 6 * 60          # 启动后多久还没进游戏开始做任务就算卡住
 ATTEMPT_LIMIT = 50 * 60       # 单次运行上限（平时 8 分钟左右）
@@ -135,7 +140,15 @@ def _ensure_front(pids: set[int]) -> None:
             _front_logged.add("error")
 
 
-def run_attempt(n: int) -> bool:
+def leyline_failure(line: str) -> str:
+    """这一行是自动地脉花的失败记录就返回失败原因，否则返回空串。"""
+    if LEYLINE_FAIL not in line:
+        return ""
+    return line.split(LEYLINE_FAIL, 1)[1].strip() or "原因不明"
+
+
+def run_attempt(n: int) -> tuple[bool, bool]:
+    """跑一次。返回（是否成功，失败后值不值得重试）。"""
     cleanup(f"第 {n} 次运行前")
     path = bgi_log_path()
     offset = path.stat().st_size if path.exists() else 0
@@ -147,6 +160,7 @@ def run_attempt(n: int) -> bool:
     progress = ""
     domain_started = domain_done = False
     domain_timeouts = 0
+    leyline_error = ""
     while True:
         time.sleep(POLL)
         text, offset = read_new(path, offset)
@@ -159,6 +173,7 @@ def run_attempt(n: int) -> bool:
                 domain_done = True
             elif DOMAIN_TIMEOUT in line and "七天神像" not in line:
                 domain_timeouts += 1
+            leyline_error = leyline_failure(line) or leyline_error
         if progress and not entered:
             entered = True
             log(f"已进入游戏开始做任务（用时 {(time.time() - started) / 60:.1f} 分钟）")
@@ -190,19 +205,24 @@ def run_attempt(n: int) -> bool:
     if ok and domain_started and not domain_done:
         ok = False
         reason = "自动秘境没打成（树脂没花）" + (f"，进秘境超时 {domain_timeouts} 次" if domain_timeouts else "")
+    retry = True
+    if ok and leyline_error:
+        ok = False
+        retry = LEYLINE_CLAIM_FAIL not in leyline_error
+        reason = f"自动地脉花没打完（{leyline_error}）" + ("" if retry else "；请检查树脂和背包，不重试")
     cleanup("本次运行结束")
     if progress:
         log(f"最后进度：{progress.split(ENTERED_MARK, 1)[-1].strip(' :：')}")
     log(f"第 {n} 次运行{'成功' if ok else '失败'}：{reason}，用时 {(time.time() - started) / 60:.1f} 分钟")
-    return ok
+    return ok, retry
 
 
 def main() -> int:
     begin = time.time()
     ok = False
     for n in range(1, ATTEMPTS + 1):
-        ok = run_attempt(n)
-        if ok:
+        ok, retry = run_attempt(n)
+        if ok or not retry:
             break
         if n < ATTEMPTS:
             time.sleep(10)
