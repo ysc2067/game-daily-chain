@@ -13,8 +13,9 @@
 5. 应用：新代码覆盖到 working（保留用户的 configs/logs 等），删除新版已移除的文件；
    需要时把 python 换成 python.new（旧的留作 python.prev）；更新 app.json。
 
-自动回滚：daily_retry.py 每次运行后写 automation/last_result.json。若刚更新到的版本
-当天运行失败，下次开跑前回滚到上一版本，并把该版本记入黑名单，直到出现更新的版本。
+自动回滚：daily_retry.py 每次运行后写 automation/last_result.json。更新后在状态里记
+pending_first_run，新版本跑通一次就解除；还没跑通过就失败的，下次开跑前回滚到上一版本，
+并把该版本记入黑名单，直到出现更新的版本。解除之后的普通失败不再回滚。
 """
 from __future__ import annotations
 
@@ -193,28 +194,46 @@ class OkUpdater:
     def _swap_python(self) -> None:
         shutil.rmtree(self.python_prev, ignore_errors=True)
         os.rename(self.python, self.python_prev)
-        os.rename(self.python_new, self.python)
+        try:
+            os.rename(self.python_new, self.python)
+        except OSError:
+            os.rename(self.python_prev, self.python)
+            raise
+
+    def _restore_python(self) -> None:
+        """把 python.prev 换回来（_swap_python 的反操作）。"""
+        shutil.rmtree(self.python_new, ignore_errors=True)
+        os.rename(self.python, self.python_new)
+        try:
+            os.rename(self.python_prev, self.python)
+        except OSError:
+            os.rename(self.python_new, self.python)
+            raise
+        shutil.rmtree(self.python_new, ignore_errors=True)
 
     # ---------- 回滚 ----------
     def _maybe_rollback(self, state: dict, current: str) -> str:
         last = self._load(self.result_path)
         prev = state.get("previous_version")
-        if not (state.get("current_version") == current and prev and last.get("version") == current
-                and last.get("ok") is False and last.get("time", "") > state.get("updated_at", "")):
+        if not (state.get("pending_first_run") is True and state.get("current_version") == current
+                and prev and last.get("version") == current and last.get("time", "") > state.get("updated_at", "")):
+            return current
+        if last.get("ok") is True:
+            state["pending_first_run"] = False
+            self._save_state(state)
+        if last.get("ok") is not False:
             return current
         self.say(f"{current} 更新后首次运行失败，回滚到 {prev}")
         src = self._export(prev)
         self._overlay(src, current, prev)
         shutil.rmtree(src, ignore_errors=True)
         if state.get("python_swapped") and self.python_prev.exists():
-            shutil.rmtree(self.python_new, ignore_errors=True)
-            os.rename(self.python, self.python_new)
-            os.rename(self.python_prev, self.python)
-            shutil.rmtree(self.python_new, ignore_errors=True)
+            self._restore_python()
         self._set_version(prev)
         self._git("-c", "advice.detachedHead=false", "checkout", "-q", "-f", prev)
         state.setdefault("bad_versions", []).append(current)
-        state.update(current_version=prev, previous_version=None, rolled_back_at=datetime.datetime.now().isoformat())
+        state.update(current_version=prev, previous_version=None, pending_first_run=False,
+                     rolled_back_at=datetime.datetime.now().isoformat())
         self._save_state(state)
         return prev
 
@@ -253,13 +272,19 @@ class OkUpdater:
                 state.setdefault("bad_versions", []).append(latest)
                 self._save_state(state)
                 return
-            self._overlay(staged, current, latest)
+            # 先换 python 再覆盖代码：python 目录可能被占用换不了，这时代码还没动，旧版本照常能跑
             if need_python:
                 self._swap_python()
+            try:
+                self._overlay(staged, current, latest)
+            except Exception:
+                if need_python:
+                    self._restore_python()
+                raise
             self._set_version(latest)
             self._git("-c", "advice.detachedHead=false", "checkout", "-q", "-f", latest)
             state.update(previous_version=current, current_version=latest, python_swapped=need_python,
-                         updated_at=datetime.datetime.now().isoformat())
+                         pending_first_run=True, updated_at=datetime.datetime.now().isoformat())
             self._save_state(state)
             self.say(f"已更新到 {latest}，用时 {time.time() - started:.0f} 秒")
         finally:

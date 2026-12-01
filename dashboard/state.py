@@ -19,10 +19,9 @@ def _match_key(rec: dict, steps: list[dict]) -> str | None:
             return key
         # 旧记录的路径可能不同（例如鸣潮原来直接用 pythonw.exe），按所在目录对应
         parent = os.path.normcase(str(PureWindowsPath(rec["script_path"]).parent))
-        for s in steps:
-            if os.path.normcase(str(PureWindowsPath(s["script_path"]).parent)) == parent:
-                return s["key"]
-        return None
+        candidates = [s["key"] for s in steps
+                      if os.path.normcase(str(PureWindowsPath(s["script_path"]).parent)) == parent]
+        return candidates[0] if len(candidates) == 1 else None
     for s in steps:
         if rec["name"] in (s["display_name"], s["script_name"], s["label"]):
             return s["key"]
@@ -90,7 +89,8 @@ def build_state() -> dict:
         if rec is None:
             rec = {"status": "waiting" if s["enabled"] else "skipped",
                    "status_text": "等待" if s["enabled"] else "已关闭", "reason": "", "duration": 0}
-        if current_run and rec.get("run_id") != current_run["id"] and s["enabled"] and rec["status"] != "running":
+        if (current_run and current_run["kind"] == "full" and rec.get("run_id") != current_run["id"]
+                and s["enabled"] and rec["status"] != "running"):
             # 正在跑的这一轮还没轮到它
             matched = any(_match_key(r, steps) == s["key"] for r in current_run["steps"])
             if not matched and focus_day == current_run["date"]:

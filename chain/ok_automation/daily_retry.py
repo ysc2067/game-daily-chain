@@ -4,7 +4,7 @@
 "脚本进程"运行（用改名后的 pythonw：ok-ww-daily.exe / ok-nte-daily.exe），
 内部启动 daily_bootstrap.py，并根据 ok 日志判断是否真正完成：
 
-- 日志出现 "Successfully Executed Task" 视为成功；
+- 子进程正常退出（rc=0）且日志出现 "Successfully Executed Task" 才算成功；
 - 子进程提前退出（如鸣潮更新后游戏重启导致 ok 退出）视为失败，清理后重试；
 - 单次运行超时，或异环启动器长时间找不到"开始游戏"按钮，视为卡死，清理后重试；
 - 异环启动器正在下载游戏更新时不判卡死，等下载完成后重启启动器再试；
@@ -143,16 +143,18 @@ def cleanup(reason: str) -> None:
         time.sleep(3)
 
 
-def read_new_log(offset: int) -> tuple[str, int]:
+def read_new_log(offset: int, final: bool = False) -> tuple[str, int]:
+    """读新增日志。平时只取到最后一个换行，没写完的半行留到下次，免得标记被切成两段认不出；final 时全取。"""
     try:
-        size = OK_LOG.stat().st_size
-    except OSError:
+        if OK_LOG.stat().st_size < offset:  # 日志被轮转
+            offset = 0
+        with OK_LOG.open("rb") as f:
+            f.seek(offset)
+            data = f.read()
+    except OSError:  # 暂时读不到（如正在轮转），下次再读
         return "", offset
-    if size < offset:  # 日志被轮转
-        offset = 0
-    with OK_LOG.open("rb") as f:
-        f.seek(offset)
-        data = f.read()
+    if not final:
+        data = data[:data.rfind(b"\n") + 1]
     return data.decode("utf-8", errors="replace"), offset + len(data)
 
 
@@ -274,8 +276,11 @@ def run_attempt(n: int, deadline: float) -> str:
     result_reason = ""
 
     stats = None
-    while True:
-        text, offset = read_new_log(offset)
+    normal_exit = False
+
+    def consume_log(final=False):
+        nonlocal offset, stats, seen_success, stuck_count, login_count
+        text, offset = read_new_log(offset, final)
         found = STATS_RE.findall(text)
         if found:
             stats = found[-1]
@@ -286,11 +291,13 @@ def run_attempt(n: int, deadline: float) -> str:
         if PROFILE["login_stuck_mark"]:
             login_count += text.count(PROFILE["login_stuck_mark"][0])
 
+    while True:
+        consume_log()
         if child.poll() is not None:
             # 给 ok 一点时间把最后的日志刷到文件
             time.sleep(2)
-            text, offset = read_new_log(offset)
-            seen_success = seen_success or SUCCESS_MARK in text
+            consume_log(final=True)
+            normal_exit = child.returncode == 0
             result_reason = f"进程已退出 rc={child.returncode}"
             break
 
@@ -334,7 +341,8 @@ def run_attempt(n: int, deadline: float) -> str:
     minutes = (time.time() - started) / 60
     if stats:
         log(f"任务统计：{stats}")
-    if seen_success:
+    # 优先级：停服维护 > 超时/卡住/非零退出 > 正常退出且有完成标记（完成标记不能压过前两类）
+    if not maintenance and normal_exit and seen_success:
         log(f"第 {n} 次运行成功（{result_reason}，用时 {minutes:.1f} 分钟）")
         return "ok"
     log(f"第 {n} 次运行失败：{result_reason}，用时 {minutes:.1f} 分钟")
@@ -398,7 +406,19 @@ def record_result(ok: bool, maintenance: bool = False) -> None:
         data["version"] = json.loads((APP_ROOT / "app.json").read_text(encoding="utf-8")).get("current_version")
         (INSTALL_ROOT / "automation" / "last_result.json").write_text(
             json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    except (OSError, ValueError):
+        if data["ok"] is True:  # 新版本首次跑通，解除自动更新器的回滚观察
+            state_path = INSTALL_ROOT / "automation" / "auto_update_state.json"
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            if (state.get("pending_first_run") is True and state.get("current_version") == data["version"]
+                    and data["time"] > state.get("updated_at", "")):
+                state["pending_first_run"] = False
+                tmp = state_path.with_suffix(f".{os.getpid()}.tmp")
+                try:
+                    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+                    tmp.replace(state_path)
+                finally:
+                    tmp.unlink(missing_ok=True)
+    except (OSError, ValueError, AttributeError, TypeError):  # 文件缺失或内容不对都不影响当天结果
         pass
 
 

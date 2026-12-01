@@ -4,7 +4,7 @@
 本机路径换成 {{OK_WW}} 这样的占位符，取值见仓库根目录 machine.json。换电脑时只改 machine.json。
 
     .venv\\Scripts\\python.exe tools\\sync_chain.py            # 原位置 -> 仓库（收集 + 导出计划任务）
-    .venv\\Scripts\\python.exe tools\\sync_chain.py --check    # 只列出不一致的文件
+    .venv\\Scripts\\python.exe tools\\sync_chain.py --check    # 只列出不一致的文件，有不一致时退出码为 1
     .venv\\Scripts\\python.exe tools\\sync_chain.py --restore  # 仓库 -> 原位置（按 machine.json 填路径）
         --force  覆盖已存在且内容不同的文件（默认跳过并提示，避免误覆盖）
 
@@ -109,6 +109,10 @@ def render_tasks() -> None:
 # ---------------- 主流程 ----------------
 def main() -> int:
     args = set(sys.argv[1:])
+    unknown = args - {"--restore", "--check", "--force"}
+    if unknown:  # 不认识的参数不能当成"收集"：收集会用原位置的旧文件覆盖仓库里的改动
+        print(f"不认识的参数：{' '.join(sorted(unknown))}（只支持 --check、--restore、--force）", file=sys.stderr)
+        return 2
     mode = "--restore" if "--restore" in args else "--check" if "--check" in args else "--collect"
     force = "--force" in args
     diff = 0
@@ -136,8 +140,9 @@ def main() -> int:
             break
         if rel in OK_MIRRORS:
             mirror = M(OK_MIRRORS[rel][0]) / "automation" / OK_MIRRORS[rel][1]
-            if mirror.exists() and mirror.read_text(encoding="utf-8") != live.read_text(encoding="utf-8"):
-                print(f"注意：ok-ww 与 ok-nte 的 {Path(rel).name} 不一致")
+            if not mirror.exists() or mirror.read_text(encoding="utf-8") != live.read_text(encoding="utf-8"):
+                print(f"镜像缺失或不一致：{mirror}")
+                diff += 1
         if repo_file.exists() and repo_file.read_text(encoding="utf-8") == tpl:
             continue
         diff += 1
@@ -153,6 +158,7 @@ def main() -> int:
         render_tasks()
     if mode == "--check":
         print("全部一致" if diff == 0 else f"{diff} 个文件不一致")
+        return int(diff != 0)
     return 0
 
 

@@ -17,6 +17,8 @@ MAB_FAIL_RE = re.compile(r"WHEN_TASK_FAILED.*?任务“(.+?)”执行失败")
 # 调度器消息里的步骤开始、状态与结束
 START_PY = re.compile(r"^执行 Python 脚本 (.+?)\.\.\.$")
 START_EXT = re.compile(r"^脚本进程启动(成功|失败) (.+)$")
+# 自有包装器：只认它们自己打的"结束：成功/失败"，进程消失不算成功
+WRAPPER_EXES = {"ok-ww-daily.exe", "ok-nte-daily.exe", "bgi-daily.exe"}
 SKIP_DISABLED = re.compile(r"^脚本已禁用 跳过 (.+)$")
 INVALID = re.compile(r"^(?:Python )?脚本配置不合法 跳过运行 (.*)$")
 DEBUG_RUN = re.compile(r"^调试运行脚本链 (\S+): (.+)$")
@@ -48,6 +50,7 @@ class Step:
     attempts: int = 0
     failures: list = field(default_factory=list)
     events: list = field(default_factory=list)
+    python_done: bool = False
     closed: bool = False           # 收到"被关闭"
     timeout: bool = False
     hard_fail: str = ""
@@ -86,6 +89,8 @@ def _finalize_step(step: Step, end_time: str) -> None:
     elif step.wrapper_result == "失败":
         step.status = "failed"
         step.reason = step.reason or "重试后仍未完成"
+    elif step.name.lower() in WRAPPER_EXES and not step.wrapper_result:
+        step.status, step.reason = "interrupted", step.reason or "缺少包装器结束记录"
     elif step.zzz_failed:
         step.status, step.reason = "failed", "一条龙执行失败"
     elif step.failures:
@@ -94,7 +99,7 @@ def _finalize_step(step: Step, end_time: str) -> None:
     elif step.stats and (m := STATS_RE.search(step.stats)) and int(m.group(2)) > 0:
         step.status = "partial"
         step.reason = step.stats.replace("任务统计：", "")
-    elif step.kind == "python" or step.closed or step.wrapper_result == "成功":
+    elif step.python_done or (step.kind == "external" and step.closed) or step.wrapper_result == "成功":
         step.status = "success"
     else:
         step.status = "interrupted"
@@ -110,6 +115,9 @@ def _handle_script_output(step: Step, time: str, text: str) -> None:
             return
         if re.match(r"第 \d+ 次运行开始", msg):
             step.attempts += 1
+            # 只看最后一次尝试：清掉上一次的统计和失败原因
+            step.stats = step.reason = step.wrapper_result = ""
+            step.failures.clear()
         if msg.startswith("结束："):
             step.wrapper_result = "成功" if msg.startswith("结束：成功") else "失败"
         if msg.startswith("清理残留进程"):
@@ -222,6 +230,7 @@ def parse(text: str, date: str, runner_alive: bool = False) -> list[dict]:
 
         # 步骤内的调度器事件
         if msg.startswith("Python 脚本执行完成"):
+            step.python_done = True
             step.add(t, "执行完成", "good")
         elif msg.startswith("Python 脚本执行失败"):
             step.hard_fail = msg.replace("Python 脚本执行失败 ", "")
@@ -261,7 +270,7 @@ def parse(text: str, date: str, runner_alive: bool = False) -> list[dict]:
         d = asdict(r)
         d["running"] = bool(runner_alive and r is runs[-1] and not r.finished)
         for s in d["steps"]:
-            for k in ("closed", "timeout", "hard_fail", "wrapper_result", "zzz_failed", "maint"):
+            for k in ("python_done", "closed", "timeout", "hard_fail", "wrapper_result", "zzz_failed", "maint"):
                 s.pop(k, None)
         out.append(d)
     return out

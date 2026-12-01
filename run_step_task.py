@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from dashboard import paths  # noqa: E402
+from dashboard import chain_config, paths  # noqa: E402
 
 REQUEST = paths.DATA_DIR / "run_step_request.json"
 
@@ -28,23 +28,34 @@ def main() -> int:
         return 2
     index = int(req["index"])
     pc = _pc_prepare()
-    if pc:  # 和完整运行一样：静音 + 隐藏 Afterburner 监测（跑完不恢复声音，用户自己开）
-        pc["prepare"](print)
-        pc["hdr_off_for_run"](print)  # "跑时关闭 HDR"选项打开时关掉 HDR，跑完再打开
-        pc["bt_off_for_run"](print)  # 关蓝牙断开手柄（星铁手柄模式点不进去），跑完再打开
-        pc["ensure_resolutions"](print)  # 桌面与各游戏分辨率确认为 3840x2160
-    _mab_patch_guard()
     try:
+        if pc:  # 和完整运行一样：静音 + 隐藏 Afterburner 监测（跑完不恢复声音，用户自己开）
+            pc["prepare"](print)
+            pc["hdr_off_for_run"](print)  # "跑时关闭 HDR"选项打开时关掉 HDR，跑完再打开
+            pc["bt_off_for_run"](print)  # 关蓝牙断开手柄（星铁手柄模式点不进去），跑完再打开
+            pc["ensure_resolutions"](print)  # 桌面与各游戏分辨率确认为 3840x2160
+        if _is_bh3(index):
+            _mab_patch_guard()
         return subprocess.run(
             [str(paths.RUNNER_EXE), "--chain", paths.CHAIN_NAME, "--debug-index", str(index)],
             cwd=str(paths.CHAINER_DIR),
             env=_clean_env(),
         ).returncode
     finally:
-        if pc:
-            pc["hdr_restore_after_run"](print)
-            pc["bt_restore_after_run"](print)
-            pc["show_osd"](print)  # PageUp 调出 Afterburner 性能监测
+        for name in ("hdr_restore_after_run", "bt_restore_after_run", "show_osd") if pc else ():
+            try:  # 一项出错不能挡住后面的（和 99_finish.py 一样）；show_osd 是 PageUp 调出 Afterburner 监测
+                pc[name](print)
+            except Exception as e:  # noqa: BLE001
+                print(f"收尾 {name} 出错：{e!r}")
+
+
+def _is_bh3(index: int) -> bool:
+    """要单独运行的是不是崩坏3。读不了配置就当不是，不影响单独运行。"""
+    try:
+        return any(s["index"] == index and s["game_process"].lower() == "bh3.exe"
+                   for s in chain_config.list_steps())
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _clean_env() -> dict:
@@ -62,7 +73,7 @@ def _clean_env() -> dict:
 def _mab_patch_guard() -> None:
     """单独运行时也打上崩坏3 乐土商店补丁并启动守护（mab 启动时的自动更新会覆盖补丁，见 mab_patch.py）。
 
-    守护进程只在 10 分钟内等 mab 出现；这次单独运行的不是崩坏3 时它会自己退出。
+    守护进程最多等 10 分钟让 mab 启动。
     """
     import runpy
     try:

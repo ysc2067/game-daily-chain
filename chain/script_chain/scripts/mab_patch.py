@@ -36,6 +36,7 @@ GAME_PROCESS = "BH3.exe"
 GUI_LOG = os.path.join(MAB_DIR, "debug", "gui.log")
 MAINT_MARK = "停服维护中".encode("utf-8")
 MAINT_GRACE = 45  # 维护提示持续刷这么多秒才动手，避免偶发一行就杀
+MAINT_GAP = 15    # 两次提示隔这么久就不算连续，重新计时（真维护时每秒刷几行）
 
 
 def _log(msg: str) -> None:
@@ -132,9 +133,10 @@ class MaintWatch:
         except OSError:
             return False
         if MAINT_MARK in data:
-            self.first = self.first or now
+            if self.last is None or now - self.last >= MAINT_GAP:
+                self.first = now
             self.last = now
-        if self.first and now - self.first >= MAINT_GRACE and now - self.last < 15:
+        if self.first is not None and self.last - self.first >= MAINT_GRACE:
             self.fired = True
             return True
         return False

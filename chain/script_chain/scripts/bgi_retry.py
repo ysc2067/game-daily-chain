@@ -7,7 +7,8 @@ BetterGI 一直等"进入主界面"，没有任何日志，直到千机链 60 �
 - 启动 `BetterGI.exe startOneDragon`，盯 BetterGI 当天日志；
 - 出现"一条龙任务执行"即视为已进游戏；ENTER_LIMIT 内没进游戏 → 截屏留证 → 结束 BetterGI
   和原神 → 重试（最多 ATTEMPTS 次）；
-- 进游戏后，原神或 BetterGI 退出即一轮结束（BetterGI 做完一条龙会关游戏）；
+- 原神或 BetterGI 退出即一轮结束（BetterGI 做完一条龙会关游戏）；BetterGI 没有非零退出、
+  进过游戏且日志里有整轮结束记录才算成功；
 - 单次运行有上限，防止中途卡死。
 
 由千机链以外部脚本方式运行：用 ok-ww 的 pythonw 改名副本 bgi-daily.exe（进程名唯一），
@@ -32,6 +33,7 @@ OUT_DIR = BGI_DIR / "automation"
 RUN_LOG = OUT_DIR / "bgi_retry.log"
 
 ENTERED_MARK = "一条龙任务执行"
+FINISHED_MARK = "一条龙和配置组任务结束"
 # 2026-11-15：至冬秘境门口的交互项变成"1. 进入 2. 称赞"，BetterGI 选不中秘境，三次"前往目标位置处超时"
 # 后跳过自动秘境、照常走完一条龙并正常退出，树脂没花却报成功。开始过自动秘境就必须看到正常结束标记
 # （树脂用完或轮次达标都会打这一句），否则这次运行算失败、重试一次。
@@ -64,16 +66,21 @@ def bgi_log_path() -> Path:
     return BGI_DIR / "log" / f"better-genshin-impact{datetime.date.today():%Y%m%d}.log"
 
 
-def read_new(path: Path, offset: int) -> tuple[str, int]:
+def read_new(path: Path, offset: int, final: bool = False) -> tuple[str, int]:
+    """读新增日志。平时只取到最后一个换行，没写完的半行留到下次；final 时全取。
+
+    暂时读不到时 offset 不能归零，否则下次会把当天更早那次运行的结束记录当成这次的。
+    """
     try:
-        size = path.stat().st_size
+        if path.stat().st_size < offset:
+            offset = 0
+        with path.open("rb") as f:
+            f.seek(offset)
+            data = f.read()
     except OSError:
-        return "", 0
-    if size < offset:
-        offset = 0
-    with path.open("rb") as f:
-        f.seek(offset)
-        data = f.read()
+        return "", offset
+    if not final:
+        data = data[:data.rfind(b"\n") + 1]
     return data.decode("utf-8", errors="replace"), offset + len(data)
 
 
@@ -161,9 +168,21 @@ def run_attempt(n: int) -> tuple[bool, bool]:
     domain_started = domain_done = False
     domain_timeouts = 0
     leyline_error = ""
-    while True:
-        time.sleep(POLL)
-        text, offset = read_new(path, offset)
+    claim_failed = finished = False
+    exited = False
+    rc = None
+
+    def consume_log(final=False):
+        nonlocal path, offset, progress, domain_started, domain_done, domain_timeouts
+        nonlocal leyline_error, claim_failed, finished
+        today = bgi_log_path()
+        rolled = today != path and today.exists()  # 跨过零点，BetterGI 换了新日志文件
+        text, offset = read_new(path, offset, final or rolled)
+        if rolled:
+            path = today
+            more, offset = read_new(path, 0, final)
+            text += "\n" + more
+        finished |= FINISHED_MARK in text
         for line in text.splitlines():
             if ENTERED_MARK in line:
                 progress = line.strip()
@@ -173,7 +192,14 @@ def run_attempt(n: int) -> tuple[bool, bool]:
                 domain_done = True
             elif DOMAIN_TIMEOUT in line and "七天神像" not in line:
                 domain_timeouts += 1
-            leyline_error = leyline_failure(line) or leyline_error
+            error = leyline_failure(line)
+            if error:
+                claim_failed |= LEYLINE_CLAIM_FAIL in error
+                leyline_error = error
+
+    while True:
+        time.sleep(POLL)
+        consume_log()
         if progress and not entered:
             entered = True
             log(f"已进入游戏开始做任务（用时 {(time.time() - started) / 60:.1f} 分钟）")
@@ -185,11 +211,13 @@ def run_attempt(n: int) -> tuple[bool, bool]:
         if game_alive and not entered:
             _ensure_front({p.pid for p in game_procs})
 
-        if child.poll() is not None:
-            reason = f"BetterGI 已退出 rc={child.returncode}"
-            break
-        if entered and game_seen and not game_alive:
-            reason = "原神已关闭（一条龙结束）"
+        # 进游戏前原神可能自己重启，只有开始做任务后游戏消失才算一轮结束
+        if child.poll() is not None or (entered and game_seen and not game_alive):
+            time.sleep(2)  # 等 BetterGI 把最后的日志写完
+            consume_log(final=True)
+            rc = child.poll()
+            exited = True
+            reason = f"BetterGI 已退出 rc={rc}" if rc is not None else "原神已关闭"
             break
         if not entered and elapsed > ENTER_LIMIT:
             log(f"启动 {elapsed / 60:.0f} 分钟还没进游戏，判定卡住")
@@ -201,15 +229,21 @@ def run_attempt(n: int) -> tuple[bool, bool]:
             reason = f"单次运行超过 {elapsed / 60:.0f} 分钟"
             break
 
-    ok = entered and reason.startswith(("原神已关闭", "BetterGI 已退出"))
-    if ok and domain_started and not domain_done:
+    # 超时、没进游戏、非零退出：原因以这些为准；下面的秘境/地脉花问题只作补充
+    abnormal = not exited or rc not in (None, 0)
+    ok = not abnormal and bool(progress) and finished
+    problems = []
+    if domain_started and not domain_done:
+        problems.append("自动秘境没打成（树脂没花）" + (f"，进秘境超时 {domain_timeouts} 次" if domain_timeouts else ""))
+    retry = not claim_failed
+    if leyline_error:
+        problems.append(f"自动地脉花没打完（{leyline_error}）"
+                        + ("" if retry else "；领取奖励失败，请检查树脂和背包，不重试"))
+    if problems:  # 优先于结束记录：一条龙照常走完也算失败
         ok = False
-        reason = "自动秘境没打成（树脂没花）" + (f"，进秘境超时 {domain_timeouts} 次" if domain_timeouts else "")
-    retry = True
-    if ok and leyline_error:
-        ok = False
-        retry = LEYLINE_CLAIM_FAIL not in leyline_error
-        reason = f"自动地脉花没打完（{leyline_error}）" + ("" if retry else "；请检查树脂和背包，不重试")
+        reason = "；".join([reason, *problems] if abnormal else problems)
+    elif not abnormal and not ok:
+        reason = "缺少本轮一条龙结束记录" if progress else "没有开始执行一条龙任务"
     cleanup("本次运行结束")
     if progress:
         log(f"最后进度：{progress.split(ENTERED_MARK, 1)[-1].strip(' :：')}")

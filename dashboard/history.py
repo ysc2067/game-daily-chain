@@ -9,6 +9,7 @@ import datetime as dt
 import json
 import os
 import re
+import tempfile
 import threading
 from pathlib import Path
 
@@ -21,17 +22,31 @@ HISTORY_FILE = paths.DATA_DIR / "history.json"
 
 
 def _load_store() -> dict:
+    """只有文件不存在（首次运行）才返回空库；读不了或内容损坏就报错，免得拿空库覆盖掉全部历史。"""
     try:
-        return json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        store = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {"parsed_files": [], "runs": {}}
+    except ValueError as e:  # 含 JSON 错误和编码错误
+        raise ValueError(f"历史文件内容损坏，已停止写入：{HISTORY_FILE}") from e
+    if not (isinstance(store, dict) and isinstance(store.get("parsed_files"), list)
+            and all(isinstance(name, str) for name in store["parsed_files"])
+            and isinstance(store.get("runs"), dict)
+            and all(isinstance(run, dict) and run.get("id") == key
+                    and isinstance(run.get("steps"), list) for key, run in store["runs"].items())):
+        raise ValueError(f"历史文件结构损坏，已停止写入：{HISTORY_FILE}")
+    return store
 
 
 def _save_store(store: dict) -> None:
-    paths.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = HISTORY_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(store, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, HISTORY_FILE)
+    HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=HISTORY_FILE.parent, delete=False) as f:
+        tmp = Path(f.name)
+    try:
+        tmp.write_text(json.dumps(store, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, HISTORY_FILE)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _read(path: Path) -> str:

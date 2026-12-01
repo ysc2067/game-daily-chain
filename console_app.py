@@ -12,6 +12,28 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from console import theme  # noqa: E402
 
 
+def schedule_selftest(win, app, out, later):
+    def snap():
+        try:
+            win.raise_()
+            win.activateWindow()
+            g = win.frameGeometry()
+            image = win.screen().grabWindow(0, g.x(), g.y(), g.width(), g.height())
+            saved = image.save(out)
+        except Exception:
+            saved = False
+        app.exit(0 if saved else 1)
+
+    def check():
+        if win.S is None:
+            later(300, check)
+        else:
+            later(800, snap)
+
+    later(30000, lambda: app.exit(1))
+    later(500, check)
+
+
 def main():
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
@@ -28,24 +50,7 @@ def main():
     win.show()
     if "--selftest" in sys.argv:  # 打包自检：数据加载完成后截图并退出
         from PySide6.QtCore import QTimer
-        out = sys.argv[sys.argv.index("--selftest") + 1]
-
-        def check():
-            if win.S is None:
-                QTimer.singleShot(300, check)
-                return
-            def snap():
-                # 云母材质由系统合成，只能截屏幕上窗口所在区域
-                win.raise_()
-                win.activateWindow()
-                g = win.frameGeometry()
-                win.screen().grabWindow(0, g.x(), g.y(), g.width(), g.height()).save(out)
-                app.quit()
-
-            QTimer.singleShot(800, snap)
-
-        QTimer.singleShot(500, check)
-        QTimer.singleShot(30000, app.quit)
+        schedule_selftest(win, app, sys.argv[sys.argv.index("--selftest") + 1], QTimer.singleShot)
     sys.exit(app.exec())
 
 

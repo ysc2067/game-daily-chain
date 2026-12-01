@@ -60,10 +60,9 @@ def _schtasks_run(task: str) -> None:
 
 
 def stop() -> str:
-    try:
-        return _stop()
-    finally:
-        restore_hdr()
+    result = _stop()  # 没在运行或没停成会抛错，此时不动 HDR/蓝牙（链可能还在跑）
+    restore_hdr()
+    return result
 
 
 def restore_hdr() -> None:
@@ -102,7 +101,9 @@ def _stop() -> str:
             p.kill()
         except psutil.Error:
             pass
-    psutil.wait_procs(victims, timeout=10)
+    _, alive = psutil.wait_procs(victims, timeout=10)
+    if alive:
+        raise RuntimeError(f"停止未完成，仍有 {len(alive)} 个进程在运行")
     return "已停止运行"
 
 
