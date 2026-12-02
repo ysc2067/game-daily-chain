@@ -128,16 +128,30 @@ _PC = None
 _front_logged = set()
 
 
+def _load_pc():
+    global _PC
+    if _PC is None:
+        import runpy
+        _PC = runpy.run_path(str(Path(__file__).resolve().parent / "pc_prepare.py"))
+    return _PC
+
+
+def _ensure_resolution() -> None:
+    """每轮启动前确认桌面和原神注册表分辨率为 3840x2160（2026-12-02：第 1 轮异常切 1024x768 会写进注册表，连累第 2 轮）。"""
+    try:
+        pc = _load_pc()
+        pc["ensure_resolutions"](log)
+    except Exception as e:  # noqa: BLE001
+        log(f"检查分辨率出错（忽略）：{e!r}")
+
+
 def _ensure_front(pids: set[int]) -> None:
     """借用 pc_prepare.bring_to_front；失败不影响主流程。"""
-    global _PC
     try:
-        if _PC is None:
-            import runpy
-            _PC = runpy.run_path(str(Path(__file__).resolve().parent / "pc_prepare.py"))
-        was_front = _PC["_windows_of"](pids) and \
-            __import__("ctypes").windll.user32.GetForegroundWindow() in _PC["_windows_of"](pids)
-        ok = _PC["bring_to_front"](pids)
+        pc = _load_pc()
+        was_front = pc["_windows_of"](pids) and \
+            __import__("ctypes").windll.user32.GetForegroundWindow() in pc["_windows_of"](pids)
+        ok = pc["bring_to_front"](pids)
         if not was_front and "switched" not in _front_logged:
             log("原神窗口不在前台，已切到前台" if ok else "原神窗口不在前台，尝试切换失败")
             _front_logged.add("switched")
@@ -157,6 +171,7 @@ def leyline_failure(line: str) -> str:
 def run_attempt(n: int) -> tuple[bool, bool]:
     """跑一次。返回（是否成功，失败后值不值得重试）。"""
     cleanup(f"第 {n} 次运行前")
+    _ensure_resolution()
     path = bgi_log_path()
     offset = path.stat().st_size if path.exists() else 0
     log(f"第 {n} 次运行开始：{BGI_EXE} {' '.join(BGI_ARGS)}")
