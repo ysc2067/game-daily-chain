@@ -1,61 +1,61 @@
-enable_notify: false
-applications:
-  charge_plan:
-    lifecycle: start_and_finish
-    detail: all
-  city_fund:
-    lifecycle: start_and_finish
-    detail: all
-  coffee:
-    lifecycle: start_and_finish
-    detail: all
-  drive_disc_dismantle:
-    lifecycle: start_and_finish
-    detail: all
-  email:
-    lifecycle: start_and_finish
-    detail: all
-  engagement_reward:
-    lifecycle: start_and_finish
-    detail: all
-  intel_board:
-    lifecycle: start_and_finish
-    detail: all
-  life_on_line:
-    lifecycle: start_and_finish
-    detail: all
-  lost_void:
-    lifecycle: start_and_finish
-    detail: all
-  notorious_hunt:
-    lifecycle: start_and_finish
-    detail: all
-  random_play:
-    lifecycle: start_and_finish
-    detail: all
-  redemption_code:
-    lifecycle: start_and_finish
-    detail: all
-  ridu_weekly:
-    lifecycle: start_and_finish
-    detail: all
-  scratch_card:
-    lifecycle: start_and_finish
-    detail: all
-  shiyu_defense:
-    lifecycle: start_and_finish
-    detail: all
-  suibian_temple:
-    lifecycle: start_and_finish
-    detail: all
-  trigrams_collection:
-    lifecycle: start_and_finish
-    detail: all
-  withered_domain:
-    lifecycle: start_and_finish
-    detail: all
-  world_patrol:
-    lifecycle: start_and_finish
-    detail: all
-merge_error_immediate_notify: true
-notify_schema_version: 2
+enable_notify: false
+applications:
+  charge_plan:
+    lifecycle: start_and_finish
+    detail: all
+  city_fund:
+    lifecycle: start_and_finish
+    detail: all
+  coffee:
+    lifecycle: start_and_finish
+    detail: all
+  drive_disc_dismantle:
+    lifecycle: start_and_finish
+    detail: all
+  email:
+    lifecycle: start_and_finish
+    detail: all
+  engagement_reward:
+    lifecycle: start_and_finish
+    detail: all
+  intel_board:
+    lifecycle: start_and_finish
+    detail: all
+  life_on_line:
+    lifecycle: start_and_finish
+    detail: all
+  lost_void:
+    lifecycle: start_and_finish
+    detail: all
+  notorious_hunt:
+    lifecycle: start_and_finish
+    detail: all
+  random_play:
+    lifecycle: start_and_finish
+    detail: all
+  redemption_code:
+    lifecycle: start_and_finish
+    detail: all
+  ridu_weekly:
+    lifecycle: start_and_finish
+    detail: all
+  scratch_card:
+    lifecycle: start_and_finish
+    detail: all
+  shiyu_defense:
+    lifecycle: start_and_finish
+    detail: all
+  suibian_temple:
+    lifecycle: start_and_finish
+    detail: all
+  trigrams_collection:
+    lifecycle: start_and_finish
+    detail: all
+  withered_domain:
+    lifecycle: start_and_finish
+    detail: all
+  world_patrol:
+    lifecycle: start_and_finish
+    detail: all
+merge_error_immediate_notify: true
+notify_schema_version: 2

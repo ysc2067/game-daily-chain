@@ -17,10 +17,10 @@
         "桌面端": {
           "permission_required": true,
           "program_path": "{{GAME_MIHOYO|/}}/Honkai Impact 3rd Game/BH3.exe",
-          "hwnd": "265606",
+          "hwnd": "1447998",
           "window_name": "崩坏3",
           "class_name": "UnityWndClass",
-          "device_name": "崩坏3(265606)",
+          "device_name": "崩坏3(1447998)",
           "wait_time": 30
         },
         "gpu": 2

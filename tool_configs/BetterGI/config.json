@@ -110,7 +110,7 @@
     "mainBackgroundOpacity": 0.35,
     "mainBackgroundStretch": 3,
     "isFirstRun": false,
-    "runForVersion": "0.66.0",
+    "runForVersion": "0.67.0",
     "onceHadRunDeviceIdList": [],
     "redeemCodeFeedsUpdateVersion": "2026-10-23 19:30",
     "redeemCodeCnFeedsNotificationEnabled": true,
@@ -172,10 +172,14 @@
     "fishingTimePolicy": 0
   },
   "autoComboBuildConfig": {
+    "provider": "openai",
     "planningLlmEndpoint": "",
     "modelName": "",
     "apiKey": "",
-    "extraPrompt": ""
+    "extraPrompt": "",
+    "mainPrompt": "",
+    "fallbackPrompt": "",
+    "avatarDescriptionOverrides": []
   },
   "quickTeleportConfig": {
     "enabled": false,
@@ -267,7 +271,8 @@
   },
   "autoMusicGameConfig": {
     "mustCanorusLevel": true,
-    "musicLevel": "传说"
+    "musicLevel": "传说",
+    "useCapturePipeline": false
   },
   "autoDomainConfig": {
     "fightEndDelay": 5,
@@ -291,7 +296,16 @@
     "transientResinUseCount": 0,
     "fragileResinUseCount": 20,
     "reviveRetryCount": 3,
-    "rewardRecognitionEnabled": false
+    "rewardRecognitionEnabled": false,
+    "trainingGuideCalculateRunsEnabled": true,
+    "trainingGuideRunPreference": 0,
+    "trainingGuideCraftingBonusReservePercent": 7,
+    "trainingGuideRewardRecognitionEnabled": true,
+    "trainingGuideRewardFailureBudgetEnabled": false,
+    "trainingGuideDiagnosticsEnabled": false,
+    "trainingGuideLowARAdaptationEnabled": false,
+    "trainingGuideFallbackDomainName": "",
+    "trainingGuideFallbackSundaySelectedValue": ""
   },
   "autoBossConfig": {
     "bossName": "守望者·堕天",
@@ -347,14 +361,14 @@
     "count": 6,
     "useTransientResin": true,
     "useFragileResin": false,
-    "team": "",
+    "team": "skkk",
     "friendshipTeam": "",
     "timeout": 120,
     "isGoToSynthesizer": false,
     "scanDropsAfterRewardEnabled": false,
     "scanDropsAfterRewardSeconds": 12,
     "fightConfig": {
-      "strategyName": "丝柯克冰队",
+      "strategyName": "根据队伍自动选择",
       "teamNames": "",
       "fightFinishDetectEnabled": true,
       "actionSchedulerByCd": "",
@@ -381,7 +395,7 @@
       "kazuhaPickupEnabled": true,
       "qinDoublePickUp": false,
       "timeout": 120,
-      "seekEnemyEnabled": false,
+      "seekEnemyEnabled": true,
       "seekEnemyIntervalSeconds": 3,
       "seekEnemyRotaryFactor": 6
     }
@@ -444,11 +458,30 @@
     "musicFolder": "",
     "inputMode": "BackgroundPostMessage",
     "playbackMode": "Sequential",
+    "playMode": "Auto",
     "speed": 1,
     "useCustomBpm": false,
     "customBpm": 120,
     "autoSwitchInstrument": false,
-    "selectedInstrumentProfile": "风物之诗琴"
+    "selectedInstrumentProfile": "风物之诗琴",
+    "guidedSegmentSize": 5,
+    "guidedOverlayEnabled": true,
+    "guidedRequireGameActive": true,
+    "guidedStrictOrder": true,
+    "guidedErrorFlashMilliseconds": 260,
+    "guidedMaxConsecutiveErrors": 0,
+    "guidedAutoDetectKeys": true,
+    "guidedKeyLayout": {
+      "baseX": 458.6,
+      "baseY": 674.9,
+      "columnSpacing": 167.4,
+      "rowSpacing": 134.5,
+      "rowIndent": 0,
+      "ringRadius": 52,
+      "ringThickness": 4,
+      "keyOffsets": {},
+      "manualCalibrated": false
+    }
   },
   "scriptConfig": {
     "autoUpdateScriptRepoPeriod": 1,
@@ -459,8 +492,8 @@
     "customRepoUrl": "",
     "webviewWidth": 1726,
     "webviewHeight": 1086.6666666666665,
-    "webviewLeft": 473.3333333333333,
-    "webviewTop": 170,
+    "webviewLeft": 416.66666666666663,
+    "webviewTop": 172.66666666666666,
     "webviewState": 0,
     "guideStatus": true,
     "autoUpdateSubscribedScripts": false,
@@ -646,9 +679,13 @@
     "workweixinWebhookUrl": "",
     "xxtuiApiKey": "",
     "xxtuiChannels": "WX_MP",
-    "xxtuiFrom": "Better原神",
+    "xxtuiFrom": "",
     "xxtuiNotificationEnabled": false,
     "discordWebhookNotificationEnabled": false,
+    "discordNotificationMode": "Webhook",
+    "discordBotToken": "",
+    "discordBotTargets": [],
+    "discordBotMessageFormat": "Plain",
     "discordWebhookUrl": "",
     "discordWebhookUsername": "",
     "discordWebhookAvatarUrl": "",
@@ -667,6 +704,7 @@
     "qqClientSecret": "",
     "qqOpenId": "",
     "qqGroupOpenId": "",
+    "qqMessageFormat": "text",
     "wechatClawbotNotificationEnabled": false,
     "wechatClawbotBotToken": "",
     "wechatClawbotToUserId": "",
@@ -799,17 +837,47 @@
     "recognitionAssetsRootPathHistory": []
   },
   "hardwareAccelerationConfig": {
+    "formatVersion": 1,
     "inferenceDevice": 0,
-    "cpuOcr": false,
-    "gpuDevice": 0,
-    "additionalPath": "",
-    "optimizedModel": false,
-    "cudaDevice": 0,
-    "autoAppendCudaPath": false,
-    "enableTensorRtCache": true,
-    "embedTensorRtCache": true,
-    "openVinoDevice": "AUTO:GPU,CPU",
-    "enableOpenVinoCache": false
+    "cpuOcr": true,
+    "cpu": {
+      "deviceId": "",
+      "cpuThreads": 0,
+      "enableModelCache": true
+    },
+    "paddleOcrCpu": {
+      "mode": 2,
+      "detectionThreads": 2,
+      "recognitionThreads": 2,
+      "interOpThreads": 1,
+      "parallelExecution": false,
+      "allowSpinning": true
+    },
+    "directML": {
+      "deviceId": "",
+      "cpuThreads": 0,
+      "enableModelCache": true
+    },
+    "openVINO": {
+      "deviceId": "",
+      "cpuThreads": 0,
+      "enableModelCache": true
+    },
+    "cuda": {
+      "deviceId": "",
+      "cpuThreads": 0,
+      "enableModelCache": true
+    },
+    "tensorRT": {
+      "deviceId": "",
+      "cpuThreads": 0,
+      "enableModelCache": true
+    },
+    "validationState": 0,
+    "verifiedSignature": "",
+    "validatedEngines": [],
+    "lastFailedEngine": null,
+    "lastValidationError": ""
   },
   "childSessionConfig": {
     "normalWindowPosition": null,
@@ -819,7 +887,8 @@
     "keepAspectRatio": true,
     "sendSystemShortcutsToRemote": true,
     "gameMouseModeEnabled": false,
-    "audioMuted": false
+    "audioMuted": false,
+    "watchModeEnabled": false
   },
   "captureMode": "BitBlt",
   "detailedErrorLogs": false,

@@ -4,6 +4,7 @@
   "Which Forgery Challenge to Farm": 6,
   "Material Selection": "Shell Credit",
   "Farm Nightmare Nest for Daily Echo": true,
+  "Use Echo Box for Daily Echo": false,
   "Additional Tasks to Run After Daily Task": [
     "Check Weekly Garden",
     "Merge Echo If discarded > 1000"

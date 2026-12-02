@@ -1,6 +1,10 @@
 {
   "Routine Items": [
     {
+      "id": "anomaly_pilgrimage",
+      "enabled": false
+    },
+    {
       "id": "daily_anomaly",
       "enabled": true
     },
@@ -31,6 +35,10 @@
     {
       "id": "daily_claim",
       "enabled": true
+    },
+    {
+      "id": "store_purchase",
+      "enabled": false
     }
   ],
   "存在失败时发送 BOT 通知": true,

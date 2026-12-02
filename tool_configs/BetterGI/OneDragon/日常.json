@@ -3,8 +3,9 @@
     "626866d4-d5b8-4e4e-a92d-f4ef6f7a8480": true,
     "ad7b7456-9099-4f4c-b455-48a3d0ccd8d8": true,
     "7162ba5d-2034-4e62-bfb7-9a7bae51a876": true,
-    "6b90a49a-7d2c-4121-b7b3-514af4a1b2aa": true,
-    "b31ac1a1-698a-4a65-80f9-2fcc8ac3fdd5": false,
+    "6b90a49a-7d2c-4121-b7b3-514af4a1b2aa": false,
+    "b31ac1a1-698a-4a65-80f9-2fcc8ac3fdd5": true,
+    "617c8094-aac6-4246-9202-7a7515ccac5e": true,
     "6bc0b3c0-893e-4f73-b5f0-349a05f917f9": false,
     "9fb739fb-898a-4990-8941-68d171271b11": true
   },
@@ -14,6 +15,7 @@
     "7162ba5d-2034-4e62-bfb7-9a7bae51a876",
     "6b90a49a-7d2c-4121-b7b3-514af4a1b2aa",
     "b31ac1a1-698a-4a65-80f9-2fcc8ac3fdd5",
+    "617c8094-aac6-4246-9202-7a7515ccac5e",
     "6bc0b3c0-893e-4f73-b5f0-349a05f917f9",
     "9fb739fb-898a-4990-8941-68d171271b11"
   ],
@@ -23,6 +25,7 @@
     "7162ba5d-2034-4e62-bfb7-9a7bae51a876": "合成树脂",
     "6b90a49a-7d2c-4121-b7b3-514af4a1b2aa": "自动秘境",
     "b31ac1a1-698a-4a65-80f9-2fcc8ac3fdd5": "自动地脉花",
+    "617c8094-aac6-4246-9202-7a7515ccac5e": "晶蝶",
     "6bc0b3c0-893e-4f73-b5f0-349a05f917f9": "自动首领讨伐",
     "9fb739fb-898a-4990-8941-68d171271b11": "领取每日奖励"
   },
@@ -78,7 +81,7 @@
   "LeyLineSundayType": "",
   "LeyLineSundayCountry": "",
   "LeyLineRunCount": 0,
-  "LeyLineResinExhaustionMode": false,
+  "LeyLineResinExhaustionMode": true,
   "LeyLineOpenModeCountMin": false,
   "MondayPartyName": "",
   "MondayDomainName": "",

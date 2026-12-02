@@ -1,5 +1,10 @@
 [
   "js/AutoHoeingOneDragon",
-  "pathing/锄地专区/小怪2000@mno/0_6_纳塔/6001纳塔传奇莎孚.json",
-  "pathing/地方特产"
+  "pathing",
+  "pathing/锄地专区",
+  "pathing/地方特产",
+  "pathing/敌人与魔物",
+  "pathing/矿物",
+  "pathing/其他",
+  "pathing/食材与炼金"
 ]

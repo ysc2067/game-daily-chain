@@ -1,121 +1,121 @@
-team_list:
-- name: 编队1
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队2
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队3
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队4
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队5
-  auto_battle: 全配队通用
-  agent_id_list:
-  - yeshunguang
-  - dialyn
-  - sunna
-- name: 编队6
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队7
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队8
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队9
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队10
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队11
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队12
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队13
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队14
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队15
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队16
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队17
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队18
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队19
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
-- name: 编队20
-  auto_battle: 全配队通用
-  agent_id_list:
-  - unknown
-  - unknown
-  - unknown
+team_list:
+- name: 编队1
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队2
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队3
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队4
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队5
+  auto_battle: 全配队通用
+  agent_id_list:
+  - yeshunguang
+  - dialyn
+  - sunna
+- name: 编队6
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队7
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队8
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队9
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队10
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队11
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队12
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队13
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队14
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队15
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队16
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队17
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队18
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队19
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown
+- name: 编队20
+  auto_battle: 全配队通用
+  agent_id_list:
+  - unknown
+  - unknown
+  - unknown

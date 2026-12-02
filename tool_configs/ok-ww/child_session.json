@@ -1,0 +1,14 @@
+{
+  "close_apps": [
+    "QQ.exe",
+    "QQMusic.exe",
+    "WeChat.exe",
+    "Weixin.exe",
+    "OneDrive.exe",
+    "Discord.exe",
+    "Telegram.exe"
+  ],
+  "elevate": true,
+  "view_only": true,
+  "auto_connect": true
+}
