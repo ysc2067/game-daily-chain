@@ -301,6 +301,11 @@ class HistoryPage(Page):
     def __init__(self, parent=None):
         super().__init__("historyPage", "历史", parent)
         self.subtitle.setText("最近两周每个游戏每天的结果，点格子或日期查看当天详情")
+        self.stability = BodyLabel()
+        self.stability.setTextFormat(Qt.PlainText)
+        self.stability.setWordWrap(True)
+        self.stability.hide()
+        self.vbox.addWidget(self.stability)
         self.grid_card = SimpleCardWidget()
         self.grid = QGridLayout(self.grid_card)
         self.grid.setContentsMargins(20, 16, 20, 16)
@@ -336,6 +341,9 @@ class HistoryPage(Page):
 
     def _rebuild(self, S: dict):
         h = S["history"]
+        summary = h.get("stability", "")
+        self.stability.setText(summary)
+        self.stability.setVisible(bool(summary))
         _clear(self.grid)
         for j, d in enumerate(h["dates"]):
             x = dt.date.fromisoformat(d)

@@ -6,7 +6,7 @@ import os
 import statistics
 from pathlib import PureWindowsPath
 
-from . import chain_config, control, details, history, log_parser
+from . import chain_config, control, details, diagnostics, history, log_parser
 
 HISTORY_DAYS = 14
 
@@ -136,7 +136,8 @@ def build_state() -> dict:
                         "ran_game": any(s["kind"] == "external" for s in r["steps"])} for r in focus_runs],
         "cards": cards,
         "maintenance": details.maintenance_entries(focus_day),
-        "history": {"dates": dates, "rows": matrix},
+        "history": {"dates": dates, "rows": matrix,
+                    "stability": diagnostics.stability_text(diagnostics.analyze(runs))},
         "recent_runs": recent,
     }
 
