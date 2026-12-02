@@ -212,7 +212,7 @@ def collect() -> int:
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_text(templatize(text), encoding="utf-8")
                 count += 1
-    lines = ["# 备份时清空的敏感字段", "", "新电脑上如需这些功能（多为通知推送），在对应工具界面里重新填写。", ""]
+    lines = ["# 备份时清空的敏感字段", "", "部署后如需这些功能（多为通知推送），在对应工具界面中重新填写。", ""]
     lines += [f"- `{f}`：{', '.join(sorted(set(h)))}" for f, h in sorted(redacted.items())] or ["（无）"]
     lines += ["", "整份未收录的账号文件：ZZZ-OD `config/01/game_account.yml`。", ""]
     (OUT / "REDACTED.md").write_text("\n".join(lines), encoding="utf-8")
