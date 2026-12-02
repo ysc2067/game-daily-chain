@@ -14,10 +14,26 @@ from qfluentwidgets import (BodyLabel, CaptionLabel, CardWidget, CheckBox, Combo
                             PlainTextEdit, PushButton, ScrollArea, SegmentedWidget, SimpleCardWidget,
                             StrongBodyLabel, SubtitleLabel, ToolTipFilter)
 
-from dashboard import chain_config, state
+from dashboard import chain_config, details, state
 
 from . import theme
 from .widgets import GameIcon, Pill, run_bg
+
+POLL_MS = 3000          # 运行中每隔这么久刷新一次详情
+POLL_RETRY_MS = 10000   # 运行中读取失败后隔这么久再试
+MAX_SHOTS = 12          # 详情里最多显示这么多张截图（保留最新的）
+
+
+def plan_shot_update(shown: list[str], shots: list[dict], limit: int = MAX_SHOTS) -> tuple[list[dict], list[str]]:
+    """截图增量刷新计划。shots 按时间升序；保留最新的 limit 张。
+    返回 (要新增的截图, 要移除的已显示路径)；已显示且仍保留的不动。"""
+    keep = shots[-limit:] if limit > 0 else []
+    keep_paths = {s["path"] for s in keep}
+    shown_set = set(shown)
+    add = [s for s in keep if s["path"] not in shown_set]
+    remove = [p for p in shown if p not in keep_paths]
+    return add, remove
+
 
 LEVEL_COLOR = {"good": theme.STATUS["success"][0], "bad": theme.STATUS["failed"][0], "info": "rgba(255,255,255,0.80)"}
 
@@ -58,7 +74,8 @@ class ClickImage(ImageLabel):
         self.setCursor(Qt.PointingHandCursor)
 
     def mouseReleaseEvent(self, e):
-        os.startfile(self.path)
+        if details.is_allowed_file(self.path):
+            os.startfile(self.path)
 
 
 class StepDialog(MessageBoxBase):
@@ -135,13 +152,63 @@ class StepDialog(MessageBoxBase):
         self.yesButton.setText("单独运行这一项")
         self.yesButton.setIcon(FluentIcon.PLAY)
         self.cancelButton.setText("关闭")
+        self._shots: dict = {}   # 已显示的截图：路径 -> 控件
+        self._seq = 0            # 最近一次读取的序号，迟到的旧结果不覆盖新结果
+        self._inflight = False   # 同一详情最多一个在途读取
+        self._closed = False
+        # 和主窗口一样用单次定时：上一次读取回来后再排下一次，不会越积越多
         self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.load)
         self.load()
 
+    # ---------------- 读取 ----------------
     def load(self):
-        run_bg(lambda: state.step_detail(self.run_id, self.index), self.render,
-               lambda msg: self.title.setText("读取失败：" + msg))
+        if self._closed or self._inflight:
+            return
+        self._inflight = True
+        self._seq += 1
+        seq = self._seq
+        run_bg(lambda: state.step_detail(self.run_id, self.index),
+               lambda d: self._loaded(seq, d), lambda msg: self._failed(seq, msg))
+
+    def _loaded(self, seq: int, d: dict):
+        if seq != self._seq:
+            return  # 旧请求迟到的结果
+        self._inflight = False
+        if self._closed:
+            return
+        self.render(d)
+        self._schedule(d.get("status") == "running")
+
+    def _failed(self, seq: int, msg: str):
+        if seq != self._seq:
+            return
+        self._inflight = False
+        if self._closed:
+            return
+        if self.data is None:
+            self.title.setText("读取失败：" + msg)
+        # 运行中读取失败（例如日志正被写入）就稍后再试，已结束的不再重试
+        self._schedule(bool(self.data) and self.data.get("status") == "running", POLL_RETRY_MS)
+
+    def _schedule(self, running: bool, delay: int | None = None):
+        if running and not self._closed:
+            self.timer.start(delay or POLL_MS)
+        else:
+            self.timer.stop()
+
+    def _stop_polling(self):
+        self._closed = True
+        self.timer.stop()
+
+    def done(self, code):
+        self._stop_polling()
+        super().done(code)
+
+    def closeEvent(self, e):
+        self._stop_polling()
+        super().closeEvent(e)
 
     def render(self, d: dict):
         first = self.data is None
@@ -176,23 +243,32 @@ class StepDialog(MessageBoxBase):
         else:
             self.log_text.setPlainText("（这个步骤没有对应的工具日志）")
 
-        if first:
-            for s in d["screenshots"][:8]:
-                img = ClickImage(s["path"])
-                img.setImage(QPixmap(s["path"]))
-                img.scaledToWidth(250)
-                img.setBorderRadius(8, 8, 8, 8)
-                img.setToolTip(f"{s['time']}  点击查看原图")
-                img.installEventFilter(ToolTipFilter(img))
-                self.shots_flow.addWidget(img)
-            if not d["screenshots"]:
-                self.shots_flow.addWidget(self.shots_empty)
-            self.seg.items["shots"].setText(f"截图（{len(d['screenshots'])}）")
+        self._sync_shots(d["screenshots"])
 
-        if d["status"] == "running" and not self.timer.isActive():
-            self.timer.start(3000)
-        elif d["status"] != "running":
-            self.timer.stop()
+    def _sync_shots(self, shots: list[dict]):
+        """按路径增量刷新截图：只加新出现的、去掉超出数量的旧图，不全量重建。"""
+        add, remove = plan_shot_update(list(self._shots), shots, MAX_SHOTS)
+        for path in remove:
+            w = self._shots.pop(path)
+            self.shots_flow.removeWidget(w)
+            w.deleteLater()
+        for s in add:
+            img = ClickImage(s["path"])
+            img.setImage(QPixmap(s["path"]))
+            img.scaledToWidth(250)
+            img.setBorderRadius(8, 8, 8, 8)
+            img.setToolTip(f"{s['time']}  {s['name']}  点击查看原图")
+            img.installEventFilter(ToolTipFilter(img))
+            self.shots_flow.addWidget(img)
+            self._shots[s["path"]] = img
+        has_empty = self.shots_flow.indexOf(self.shots_empty) >= 0
+        if self._shots and has_empty:
+            self.shots_flow.removeWidget(self.shots_empty)
+            self.shots_empty.hide()
+        elif not self._shots and not has_empty:
+            self.shots_flow.addWidget(self.shots_empty)
+            self.shots_empty.show()
+        self.seg.items["shots"].setText(f"截图（{len(shots)}）")
 
     def _show_log(self):
         if not self.data or not self.data["logs"]:

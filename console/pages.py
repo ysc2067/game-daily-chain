@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 from pathlib import PureWindowsPath
 
 from PySide6.QtCore import Qt, Signal
@@ -36,6 +38,75 @@ def _tip(w, text):
     w.setToolTip(text)
     w.installEventFilter(ToolTipFilter(w, 300))
     return w
+
+
+# ---------------------------------------------------------------- 开跑前检查 / 收尾记录
+RESTORE_KEYS = ("HDR 恢复", "蓝牙恢复", "性能监测恢复")
+_BAD_WORDS = ("失败", "出错")
+# 收尾恢复的记录（开跑时的"已关闭…跑完会重新打开"不算）
+_RESTORE_PREFIXES = ("已重新打开", "重新打开", "收尾")
+
+
+def _bad(v: str) -> bool:
+    return any(w in v for w in _BAD_WORDS)
+
+
+def maintenance_items(entries) -> dict:
+    """把 chain_cleanup.log 的记录归并成 {项目: (显示文字, 种类)}，种类为 ok / up / fix / bad，同一项取最后一条。"""
+    latest = {}
+    for e in entries:
+        t = e["text"]
+        if "已重新生成" in t:
+            exe = PureWindowsPath(t.split("已重新生成", 1)[1].strip()).name
+            latest[exe.replace("-daily.exe", "") + " 启动程序"] = (f"{exe} 丢失，已自动补回", "fix")
+        elif "自动更新]" in t:
+            k = t.split("]", 1)[0].strip("[").replace(" 自动更新", "")
+            v = t.split("]", 1)[1].strip()
+            kind = "up" if any(w in v for w in ("已更新", "发现新版本")) else "bad" if any(
+                w in v for w in ("失败", "出错", "回滚")) else "ok"
+            latest[k] = (v, kind)
+        elif "清理残留进程" in t or "开跑前检查" in t:
+            latest["残留进程"] = (t.split("：", 1)[-1], "fix" if "清理残留进程：" in t else "ok")
+        elif t.startswith("系统已静音") or t.startswith("静音失败"):
+            latest["静音"] = ("已静音" if t.startswith("系统已静音") else t, "ok" if t.startswith("系统已静音") else "bad")
+        elif "PageUp" in t:
+            # 收尾：按 PageUp 把开跑时隐藏的 Afterburner 性能监测调出来
+            ok = t.startswith("已按")
+            latest["性能监测恢复"] = ("已按 PageUp 调出性能监测" if ok else t, "ok" if ok else "bad")
+        elif "PageDown" in t:
+            latest["性能监测"] = ("已按 PageDown 隐藏" if t.startswith("已按") else t, "ok" if t.startswith("已按") else "bad")
+        elif t.startswith("屏幕分辨率"):
+            v = t.split("：", 1)[-1]
+            latest["屏幕分辨率"] = (v, "ok" if "正常" in v else "fix" if "已改回" in v else "bad")
+        elif "保存的分辨率不对" in t:
+            latest[t.split(" ", 1)[0] + " 分辨率"] = (t.split("，", 1)[-1], "fix")
+        elif t.startswith("分辨率检查出错"):
+            latest["分辨率检查"] = (t, "bad")
+        elif t.startswith("HDR："):
+            v = t.split("：", 1)[1]
+            if v.startswith(_RESTORE_PREFIXES):
+                latest["HDR 恢复"] = (v, "bad" if _bad(v) else "ok")
+            else:
+                latest["HDR"] = (v, "bad" if _bad(v) else "fix" if v.startswith("已关闭") else "ok")
+        elif t.startswith("蓝牙："):
+            v = t.split("：", 1)[1]
+            if v.startswith(_RESTORE_PREFIXES):
+                latest["蓝牙恢复"] = (v, "bad" if _bad(v) else "ok")
+            else:
+                latest["蓝牙"] = (v, "bad" if _bad(v) else "fix" if v.startswith("已关闭") else "ok")
+    return latest
+
+
+def restore_failures(latest: dict) -> list[str]:
+    """收尾恢复（HDR / 蓝牙 / 性能监测）最后一次失败的项目。"""
+    return [k for k in RESTORE_KEYS if k in latest and latest[k][1] == "bad"]
+
+
+def history_signature(S: dict) -> str:
+    """历史页用到的数据的内容签名；不变就不用重建 14 天格子。"""
+    payload = {"today": S.get("today"), "history": S.get("history"), "recent": S.get("recent_runs")}
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.blake2b(raw.encode("utf-8"), digest_size=16).hexdigest()
 
 
 class Page(ScrollArea):
@@ -170,39 +241,22 @@ class TodayPage(Page):
             self.open_step.emit(r["run_id"], r["step_index"])
 
     def _render_maint(self, entries):
-        latest = {}
-        for e in entries:
-            t = e["text"]
-            if "已重新生成" in t:
-                exe = PureWindowsPath(t.split("已重新生成", 1)[1].strip()).name
-                latest[exe.replace("-daily.exe", "") + " 启动程序"] = (f"{exe} 丢失，已自动补回", "fix")
-            elif "自动更新]" in t:
-                k = t.split("]", 1)[0].strip("[").replace(" 自动更新", "")
-                v = t.split("]", 1)[1].strip()
-                kind = "up" if any(w in v for w in ("已更新", "发现新版本")) else "bad" if any(
-                    w in v for w in ("失败", "出错", "回滚")) else "ok"
-                latest[k] = (v, kind)
-            elif "清理残留进程" in t or "开跑前检查" in t:
-                latest["残留进程"] = (t.split("：", 1)[-1], "fix" if "清理残留进程：" in t else "ok")
-            elif t.startswith("系统已静音") or t.startswith("静音失败"):
-                latest["静音"] = ("已静音" if t.startswith("系统已静音") else t, "ok" if t.startswith("系统已静音") else "bad")
-            elif "PageDown" in t:
-                latest["性能监测"] = ("已按 PageDown 隐藏" if t.startswith("已按") else t, "ok" if t.startswith("已按") else "bad")
-            elif t.startswith("屏幕分辨率"):
-                v = t.split("：", 1)[-1]
-                latest["屏幕分辨率"] = (v, "ok" if "正常" in v else "fix" if "已改回" in v else "bad")
-            elif "保存的分辨率不对" in t:
-                latest[t.split(" ", 1)[0] + " 分辨率"] = (t.split("，", 1)[-1], "fix")
-            elif t.startswith("分辨率检查出错"):
-                latest["分辨率检查"] = (t, "bad")
-            elif t.startswith("HDR："):
-                v = t.split("：", 1)[1]
-                latest["HDR"] = (v, "bad" if any(w in v for w in ("失败", "出错")) else
-                                 "fix" if v.startswith("已关闭") else "ok")
+        latest = maintenance_items(entries)
+        sig = tuple(latest.items())
+        if sig == getattr(self, "_maint_sig", None):
+            return
+        self._maint_sig = sig
         _clear(self.maint)
         if not latest:
             self.maint.addWidget(_muted(CaptionLabel("这天没有开跑前检查记录")))
             return
+        failed = restore_failures(latest)
+        if failed:
+            warn = BodyLabel("收尾恢复没成功，需要手动处理：" + "、".join(failed))
+            warn.setWordWrap(True)
+            c = QColor(theme.STATUS["failed"][0])
+            warn.setTextColor(c, c)
+            self.maint.addWidget(warn)
         icons = {"ok": FluentIcon.ACCEPT, "up": FluentIcon.UPDATE, "fix": FluentIcon.BROOM, "bad": FluentIcon.INFO}
         colors = {"ok": theme.STATUS["success"][0], "up": theme.STATUS["running"][0],
                   "fix": theme.STATUS["partial"][0], "bad": theme.STATUS["failed"][0]}
@@ -271,7 +325,16 @@ class HistoryPage(Page):
         self.vbox.addLayout(self.recent)
         self.vbox.addStretch()
 
-    def render(self, S: dict):
+    def render(self, S: dict) -> bool:
+        """数据有变化才重建；返回是否重建了。"""
+        sig = history_signature(S)
+        if sig == getattr(self, "_history_sig", None):
+            return False
+        self._rebuild(S)
+        self._history_sig = sig
+        return True
+
+    def _rebuild(self, S: dict):
         h = S["history"]
         _clear(self.grid)
         for j, d in enumerate(h["dates"]):

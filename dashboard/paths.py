@@ -50,13 +50,15 @@ STEP_TASK = "千机链单独运行"        # 控制台"单独运行"用，读取
 STOP_TASK = "千机链停止"            # 控制台非管理员身份时用它结束调度器进程树
 
 # 各游戏：显示名、工具名、工具日志（{date} 为 YYYY-MM-DD，{ymd} 为 YYYYMMDD；
-# current 为当天正在写的日志，rotated 为轮转后的历史日志）、截图目录
+# current 为当天正在写的日志，rotated 为轮转后的历史日志）、截图来源（目录 + 文件名通配，不递归）
 GAMES = {
     "YuanShen.exe": {
         "label": "原神", "tool": "BetterGI",
         "icon_exe": _MHY + r"\Genshin Impact Game\YuanShen.exe",
         "logs": [{"current": _BGI + r"\log\better-genshin-impact{ymd}.log"},
                  {"current": _BGI + r"\automation\bgi_retry.log"}],
+        # bgi_retry.py 卡住 / 超时时保存的截图
+        "shots": [{"dir": _BGI + r"\automation", "glob": "*.png"}],
     },
     "ZenlessZoneZero.exe": {
         "label": "绝区零", "tool": "ZZZ-OD",
@@ -76,7 +78,9 @@ GAMES = {
             {"current": _OK_WW + r"\data\apps\ok-ww\working\logs\ok-script.log",
              "rotated": _OK_WW + r"\data\apps\ok-ww\working\logs\ok-script.{date}.log"},
         ],
-        "screenshots": _OK_WW + r"\data\apps\ok-ww\working\screenshots",
+        "shots": [{"dir": _OK_WW + r"\data\apps\ok-ww\working\screenshots", "glob": "*.png"},
+                  # daily_retry.py 检测到停服维护时保存的截图
+                  {"dir": _OK_WW + r"\automation", "glob": "*.jpg"}],
     },
     "HTGame.exe": {
         "label": "异环", "tool": "ok-nte",
@@ -86,7 +90,8 @@ GAMES = {
             {"current": _OK_NTE + r"\data\apps\ok-nte\working\logs\ok-script.log",
              "rotated": _OK_NTE + r"\data\apps\ok-nte\working\logs\ok-script.{date}.log"},
         ],
-        "screenshots": _OK_NTE + r"\data\apps\ok-nte\working\screenshots",
+        "shots": [{"dir": _OK_NTE + r"\data\apps\ok-nte\working\screenshots", "glob": "*.png"},
+                  {"dir": _OK_NTE + r"\automation", "glob": "*.jpg"}],
     },
     "BH3.exe": {
         "label": "崩坏3", "tool": "mab",
@@ -96,5 +101,5 @@ GAMES = {
     },
 }
 
-# 只允许读这些目录下的图片
-ALLOWED_FILE_DIRS = [Path(g["screenshots"]) for g in GAMES.values() if "screenshots" in g]
+# 只允许读这些目录下的图片（即各游戏的截图来源目录）
+ALLOWED_FILE_DIRS = [Path(src["dir"]) for g in GAMES.values() for src in g.get("shots", [])]

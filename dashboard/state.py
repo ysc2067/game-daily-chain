@@ -181,6 +181,6 @@ def step_detail(run_id: str, idx: int) -> dict:
         "events": rec["events"],
         "failures": rec["failures"],
         "stats": rec["stats"],
-        "logs": details.tool_logs(game_proc, run["date"], rec["start"], end),
-        "screenshots": details.screenshots(game_proc, run["date"], rec["start"], end),
+        "logs": details.tool_logs(game_proc, run["date"], rec["start"], end, run["start"]),
+        "screenshots": details.screenshots(game_proc, run["date"], rec["start"], end, run["start"]),
     }
