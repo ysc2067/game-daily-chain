@@ -84,7 +84,7 @@ def _hit(path: str, key: str, notify: bool) -> bool:
     if key in ALLOW_KEYS or path + key in ALLOW_PATHS:
         return False
     words = _words(key)
-    return (_sensitive(key) or {"device", "id"} <= set(words)  # 设备标识（硬件指纹）
+    return (_sensitive(key) or {"device", "id"} <= set(words) or {"telemetry", "id"} <= set(words)  # 设备/遥测标识
             or (notify and bool(words) and words[-1] in NOTIFY_SECRET_LAST))
 
 

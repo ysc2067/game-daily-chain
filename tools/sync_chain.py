@@ -24,7 +24,17 @@ from xml.sax.saxutils import escape as xml_escape
 REPO = Path(__file__).resolve().parent.parent
 CHAIN = REPO / "chain"
 RENDERED_TASKS = REPO / "build" / "scheduled_tasks"
-MACHINE = json.loads((REPO / "machine.json").read_text(encoding="utf-8"))
+
+
+def _load_machine() -> dict[str, str]:
+    for name in ("machine.json", "machine.example.json"):
+        p = REPO / name
+        if p.exists():
+            return json.loads(p.read_text(encoding="utf-8"))
+    raise FileNotFoundError("缺少 machine.json（请从 machine.example.json 复制一份并按本机路径填写）")
+
+
+MACHINE = _load_machine()
 PATH_KEYS = [k for k, v in MACHINE.items() if not k.startswith("_") and k != "USERNAME"]
 
 

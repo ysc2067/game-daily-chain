@@ -1,0 +1,16 @@
+{
+  "_说明": "本机各工具/游戏的安装位置模板。首次使用请复制为 machine.json 并按实际路径修改，键名不要改。",
+  "USERNAME": "YOUR_USERNAME",
+  "REPO": "D:\\script-chain-dashboard",
+  "CHAINER": "D:\\download\\OneDragon-ScriptChainer-v1.3.0",
+  "BGI": "D:\\BetterGI",
+  "ZZZ_OD": "D:\\ZZZ-OD",
+  "M7": "D:\\download\\March7thAssistant_full\\March7thAssistant_full",
+  "MAB": "D:\\download\\Maa_bbb-win-x86_64-v1.13.4",
+  "OK_WW": "D:\\ok-ww",
+  "OK_NTE": "D:\\ok-nte",
+  "GAME_MIHOYO": "D:\\miHoYo Launcher\\games",
+  "GAME_WW": "D:\\Wuthering Waves",
+  "GAME_NTE": "D:\\Neverness To Everness",
+  "BACKUPS": "D:\\game-daily-backups"
+}

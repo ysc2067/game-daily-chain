@@ -23,9 +23,9 @@
 检查：每个目录里能看到主程序（`OneDragon ScriptChainer Runner.exe`、`BetterGI.exe`、`OneDragon-Launcher.exe`、
 `March7th Launcher.exe`、`mab.exe`、`data\apps\ok-ww\python\pythonw.exe`、`data\apps\ok-nte\python\pythonw.exe`）。
 
-## 2. 改 machine.json
+## 2. 创建并修改 machine.json
 
-按实际位置修改仓库根目录 `machine.json` 的每一项（`USERNAME` 是 Windows 登录用户名；`REPO` 是本仓库所在目录）。
+将仓库根目录的 `machine.example.json` 复制为 `machine.json`（已列入 `.gitignore`，不提交进仓库），按实际位置修改每一项（`USERNAME` 是 Windows 登录用户名；`REPO` 是本仓库所在目录）。
 键名不要改。路径用反斜杠，JSON 里写成 `\\`。
 
 检查：`python -c "import json;[print(k,v) for k,v in json.load(open('machine.json',encoding='utf-8')).items()]"` 逐项核对目录存在。

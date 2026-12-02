@@ -12,7 +12,7 @@
 |---|---|
 | `console/`、`dashboard/`、`console_app.py` | 千机链控制台（PySide6 + PySide6-Fluent-Widgets），`build_exe.ps1` 打包为单文件 exe |
 | `run_step_task.py` | 计划任务"千机链单独运行"的入口 |
-| `machine.json` | **本机各工具/游戏的安装位置**。换电脑只改这里 |
+| `machine.example.json` | **本机各工具/游戏安装位置模板**。首次使用复制为 `machine.json`（已被 `.gitignore` 忽略）并按本机修改 |
 | `chain/script_chain/01.yml` | 千机链脚本链配置（模板，实际位置 `<CHAINER>\config\script_chain\`） |
 | `chain/script_chain/scripts/` | 链里的 Python 步骤与包装器（见下） |
 | `chain/ok_automation/` | 鸣潮 / 异环的包装器（实际位置 `<OK_WW>\automation`、`<OK_NTE>\automation`，两边同一份） |

@@ -9,14 +9,26 @@ def _find_root() -> Path:
         return Path(__file__).resolve().parent.parent
     # 打包后 __file__ 在临时解压目录里；exe 放在 <仓库>\dist 下，数据仍放仓库目录
     here = Path(sys.executable).resolve().parent.parent
-    return here if (here / "machine.json").exists() else Path(r"D:\script-chain-dashboard")
+    if (here / "machine.json").exists() or (here / "machine.example.json").exists():
+        return here
+    return Path(r"D:\script-chain-dashboard")
 
 
 ROOT = _find_root()
-try:
-    _MACHINE = json.loads((ROOT / "machine.json").read_text(encoding="utf-8"))
-except (OSError, ValueError):
-    _MACHINE = {}
+
+
+def _load_machine() -> dict:
+    for name in ("machine.json", "machine.example.json"):
+        p = ROOT / name
+        if p.exists():
+            try:
+                return json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return {}
+    return {}
+
+
+_MACHINE = _load_machine()
 
 
 def _m(key: str, default: str) -> str:
