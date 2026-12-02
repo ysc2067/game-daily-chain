@@ -52,11 +52,37 @@ def run_step(config_index: int) -> str:
     return "已开始单独运行"
 
 
+# 控制台 OEM 代码页、系统 ANSI 代码页（中文 Windows 都是 GBK/cp936），最后兜底 GBK；非 Windows 没有前两个，自动跳过
+_LEGACY_ENCODINGS = ("oem", "mbcs", "gbk")
+
+
+def _decode_output(raw: bytes | str | None) -> str:
+    """解码 schtasks 输出：UTF-16 BOM / UTF-8（含 BOM）/ 系统代码页依次尝试，最后兜底替换乱码。"""
+    if not raw:
+        return ""
+    if isinstance(raw, str):
+        return raw.strip()
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", "replace").strip()
+    try:
+        return raw.decode("utf-8-sig").strip()  # 控制台代码页 65001 时是 UTF-8
+    except UnicodeDecodeError:
+        pass
+    for enc in _LEGACY_ENCODINGS:
+        try:
+            return raw.decode(enc).strip()
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("utf-8", "replace").strip()
+
+
 def _schtasks_run(task: str) -> None:
     r = subprocess.run(["schtasks", "/run", "/tn", task],
                        capture_output=True, creationflags=CREATE_NO_WINDOW, timeout=30)
     if r.returncode != 0:
-        raise RuntimeError(f"启动计划任务「{task}」失败：" + r.stdout.decode("gbk", "replace").strip())
+        # 拒绝访问、任务不存在等真实原因写在 stderr 里，不能只看 stdout
+        detail = " | ".join(t for t in (_decode_output(r.stderr), _decode_output(r.stdout)) if t)
+        raise RuntimeError(f"启动计划任务「{task}」失败（返回码 {r.returncode}）：{detail or '没有输出'}")
 
 
 def stop() -> str:

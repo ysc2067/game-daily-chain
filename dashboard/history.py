@@ -92,7 +92,13 @@ def all_runs(runner_alive: bool) -> list[dict]:
         merged = dict(store["runs"])
         for r in current_runs:
             merged[r["id"]] = r
-        return sorted(merged.values(), key=lambda r: r["id"])
+        return sorted(merged.values(), key=lambda r: run_sort_key(r["id"]))
+
+
+def run_sort_key(run_id: str) -> tuple[str, int]:
+    """运行 id 的排序键：YYYYMMDD-HHMMSS 按时间，同秒去重后缀 _2、_3… 按序号（_10 排在 _9 之后）。"""
+    base, sep, n = run_id.partition("_")
+    return (base, int(n) if sep and n.isdigit() else 1)
 
 
 def find_run(run_id: str, runner_alive: bool) -> dict | None:

@@ -17,7 +17,9 @@ import json
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
 
 REPO = Path(__file__).resolve().parent.parent
 CHAIN = REPO / "chain"
@@ -46,28 +48,33 @@ TASKS = ["启动", "千机链单独运行", "千机链停止"]
 
 
 # ---------------- 模板 ----------------
-def _variants(key: str) -> list[tuple[str, str]]:
+def _variants(key: str, xml: bool = False) -> list[tuple[str, str]]:
     v = MACHINE[key]
-    return [(v.replace("\\", "\\\\"), "{{%s|\\\\}}" % key),
+    pairs = [(v.replace("\\", "\\\\"), "{{%s|\\\\}}" % key),
             (v, "{{%s}}" % key),
-            (v.replace("\\", "/"), "{{%s|/}}" % key)]
+             (v.replace("\\", "/"), "{{%s|/}}" % key)]
+    if xml:  # 计划任务 XML 里的路径是转义过的（& -> &amp;），按转义后的样子认
+        pairs = [(xml_escape(real), ph) for real, ph in pairs]
+    return pairs
 
 
-def templatize(text: str) -> str:
-    pairs = [p for k in PATH_KEYS for p in _variants(k)]
+def templatize(text: str, xml: bool = False) -> str:
+    pairs = [p for k in PATH_KEYS for p in _variants(k, xml)]
     pairs.sort(key=lambda p: len(p[0]), reverse=True)  # 长的先换，避免前缀被短路径截走
     for real, ph in pairs:
         text = text.replace(real, ph)
     return re.sub(r"<UserId>[^<]*</UserId>", "<UserId>{{USERNAME}}</UserId>", text)
 
 
-def render(text: str) -> str:
+def render(text: str, xml: bool = False) -> str:
+    """填占位符。xml=True 时对填进去的值做 XML 转义（&、<、>），用于计划任务 XML。"""
     def sub(m: re.Match) -> str:
         key, style = m.group(1), m.group(2)
         if key not in MACHINE:
             raise KeyError(f"machine.json 缺少 {key}")
         v = MACHINE[key]
-        return v.replace("\\", "/") if style == "/" else v.replace("\\", "\\\\") if style == "\\\\" else v
+        v = v.replace("\\", "/") if style == "/" else v.replace("\\", "\\\\") if style == "\\\\" else v
+        return xml_escape(v) if xml else v
     return re.sub(r"\{\{([A-Z0-9_]+)(?:\|(/|\\\\))?\}\}", sub, text)
 
 
@@ -93,15 +100,30 @@ def export_tasks() -> None:
                 text = raw.decode("mbcs")
         text = text.replace('encoding="UTF-16"', 'encoding="UTF-8"')
         text = re.sub(r"\s*<Author>[^<]*</Author>", "", text)
-        (out / f"{name}.xml").write_text(templatize(text), encoding="utf-8")
+        (out / f"{name}.xml").write_text(templatize(text, xml=True), encoding="utf-8")
         print(f"已导出计划任务：{name}")
+
+
+def render_task_xml(template: str) -> str:
+    """把计划任务模板渲染成 schtasks 能导入的 XML 文本（声明改为 UTF-16）。结构不合法时抛 ValueError。"""
+    text = render(template, xml=True)
+    try:  # 写之前先确认是合法 XML：宁可报错，也不生成 schtasks 导入失败的坏文件
+        ET.fromstring(text.encode("utf-8"))
+    except ET.ParseError as e:
+        raise ValueError(f"渲染后的计划任务 XML 不合法：{e}") from e
+    return text.replace('encoding="UTF-8"', 'encoding="UTF-16"')
 
 
 def render_tasks() -> None:
     RENDERED_TASKS.mkdir(parents=True, exist_ok=True)
-    for name in TASKS:
+    rendered = {}
+    for name in TASKS:  # 先全部渲染并校验，有一个不合法就一个都不写
         src = CHAIN / "scheduled_tasks" / f"{name}.xml"
-        text = render(src.read_text(encoding="utf-8")).replace('encoding="UTF-8"', 'encoding="UTF-16"')
+        try:
+            rendered[name] = render_task_xml(src.read_text(encoding="utf-8"))
+        except ValueError as e:
+            raise ValueError(f"{src.name}：{e}") from e
+    for name, text in rendered.items():
         (RENDERED_TASKS / f"{name}.xml").write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))  # schtasks 要 UTF-16
         print(f'已生成 {RENDERED_TASKS / (name + ".xml")}  导入：schtasks /create /tn "{name}" /xml "{RENDERED_TASKS / (name + ".xml")}"')
 

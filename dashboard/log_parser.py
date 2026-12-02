@@ -146,6 +146,18 @@ def _handle_script_output(step: Step, time: str, text: str) -> None:
         step.add(time, text.split("| ")[-1].strip())
 
 
+def _unique_run_id(base: str, runs: list) -> str:
+    """同一秒里开了两轮（如连点两次"单独运行"）时，后面的依次加 _2、_3，免得在历史里互相覆盖。
+    第一轮保持旧格式 YYYYMMDD-HHMMSS 不变；"_" 排在数字之后，按字符串排序仍是先后顺序。"""
+    taken = {r.id for r in runs}
+    if base not in taken:
+        return base
+    n = 2
+    while f"{base}_{n}" in taken:
+        n += 1
+    return f"{base}_{n}"
+
+
 def parse(text: str, date: str, runner_alive: bool = False) -> list[dict]:
     """解析一个调度器日志文件的全部内容。date 为该文件对应的日期 YYYY-MM-DD。"""
     runs: list[Run] = []
@@ -175,7 +187,7 @@ def parse(text: str, date: str, runner_alive: bool = False) -> list[dict]:
                 close_step(prev_time)
                 if not run.end:
                     run.end = prev_time
-            run = Run(id=f"{date.replace('-', '')}-{hh}{mm}{ss}", date=date, start=t)
+            run = Run(id=_unique_run_id(f"{date.replace('-', '')}-{hh}{mm}{ss}", runs), date=date, start=t)
             runs.append(run)
             continue
         if run is None:
