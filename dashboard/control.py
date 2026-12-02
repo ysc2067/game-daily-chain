@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import ctypes
 import json
+import os
 import subprocess
 import time
+import uuid
 
 import psutil
 
-from . import paths
+from . import chain_config, paths, run_lock
 
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_CONSOLE = 0x00000010
@@ -37,19 +39,52 @@ def is_admin() -> bool:
 def run_all() -> str:
     if runner_alive():
         raise RuntimeError("已经有一轮在运行了")
+    if run_lock.busy():
+        raise RuntimeError("单独运行正在准备或运行中，等它结束再运行全部")
     _schtasks_run(paths.SCHEDULED_TASK)
     return "已开始运行全部"
 
 
 def run_step(config_index: int) -> str:
-    """写下请求后触发计划任务"千机链单独运行"，运行与看板进程互不影响。"""
+    """写下请求后触发计划任务"千机链单独运行"，运行与看板进程互不影响。
+
+    请求里带上目标步骤的稳定标识（脚本路径），run_step_task 消费时核对，
+    防止投递后用户改了步骤顺序而跑错游戏。"""
     if runner_alive():
         raise RuntimeError("已经有一轮在运行了，等它结束再单独重跑")
-    paths.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    req = paths.DATA_DIR / "run_step_request.json"
-    req.write_text(json.dumps({"index": int(config_index), "requested_at": time.time()}), encoding="utf-8")
+    if run_lock.busy():
+        raise RuntimeError("已有一个单独运行在准备或运行中，等它结束再试")
+    index = int(config_index)
+    try:
+        step = next((s for s in chain_config.list_steps() if s["index"] == index), None)
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"读不了脚本链配置，无法确认要运行的步骤：{e}") from e
+    if step is None:
+        raise RuntimeError("找不到这个步骤，请刷新页面后再试")
+    now = time.time()
+    write_step_request({
+        "request_id": uuid.uuid4().hex,
+        "index": index,
+        "step_key": step["key"],
+        "step_name": step["label"],
+        "script_path": step["script_path"],
+        "requested_at": now,
+        "created_at": now,
+    })
     _schtasks_run(paths.STEP_TASK)
     return "已开始单独运行"
+
+
+def write_step_request(req: dict, path=None) -> None:
+    """原子写单跑请求：先写同目录临时文件再 os.replace，读方不会读到半截 JSON。"""
+    path = path or paths.DATA_DIR / "run_step_request.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{req.get('request_id') or os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(req, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 # 控制台 OEM 代码页、系统 ANSI 代码页（中文 Windows 都是 GBK/cp936），最后兜底 GBK；非 Windows 没有前两个，自动跳过

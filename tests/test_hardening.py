@@ -169,6 +169,10 @@ class RunStepTests(TempCase):
         self.patch(run_step_task, "subprocess", SimpleNamespace(run=self.run_cmd))
         self.list_steps = self.patch(run_step_task.chain_config, "list_steps", return_value=[
             {"index": 2, "game_process": "YuanShen.exe"}, {"index": 7, "game_process": "BH3.exe"}])
+        # 不碰真实互斥量和进程列表
+        self.patch(run_step_task, "_make_lock",
+                   return_value=SimpleNamespace(acquire=lambda: True, release=lambda: None))
+        self.patch(run_step_task, "_runner_alive", return_value=False)
 
     def action(self, name):
         def fn(_say):

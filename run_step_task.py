@@ -12,21 +12,76 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from dashboard import chain_config, paths  # noqa: E402
+from dashboard import chain_config, paths, run_lock  # noqa: E402
 
 REQUEST = paths.DATA_DIR / "run_step_request.json"
+REQUEST_MAX_AGE = 120  # 只接受 2 分钟内的请求，防止误触发时跑到很久以前的请求
+
+# 返回码：1 没有/读不了请求，2 请求过期，3 步骤和请求对不上（顺序被改过），4 另一个单独运行占着锁，6 全链正在跑
+RC_NO_REQUEST, RC_STALE, RC_MISMATCH, RC_BUSY, RC_RUNNER_ALIVE = 1, 2, 3, 4, 6
 
 
 def main() -> int:
     try:
         req = json.loads(REQUEST.read_text(encoding="utf-8"))
         REQUEST.unlink()
-    except (OSError, ValueError):
-        return 1
-    # 只接受 2 分钟内的请求，防止误触发时跑到很久以前的请求
-    if time.time() - float(req.get("requested_at", 0)) > 120:
-        return 2
-    index = int(req["index"])
+        index = int(req["index"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return RC_NO_REQUEST
+    if time.time() - float(req.get("requested_at", 0)) > REQUEST_MAX_AGE:
+        return RC_STALE
+    why = _verify_step(req, index)
+    if why:
+        print(f"拒绝单独运行（请求 {req.get('request_id', '?')}）：{why}")
+        return RC_MISMATCH
+    lock = _make_lock()
+    if not lock.acquire():
+        print("拒绝单独运行：已有一个单独运行在准备或运行中")
+        return RC_BUSY
+    try:
+        if _runner_alive():  # 拿到锁后再确认全链没在跑，避免准备阶段（关 HDR/蓝牙）和全链撞车
+            print("拒绝单独运行：千机链正在运行（全链或其它单独运行），等它结束再试")
+            return RC_RUNNER_ALIVE
+        return _run(index)
+    finally:
+        lock.release()
+
+
+def _verify_step(req: dict, index: int) -> str:
+    """请求带了步骤标识时，核对该序号现在仍是同一步骤；对不上返回原因，没问题返回空串。
+
+    旧版请求（只有 index）不核对，保持兼容。"""
+    key = req.get("step_key")
+    script = req.get("script_path")
+    if not key and not script:
+        return ""
+    try:
+        steps = chain_config.list_steps()
+    except Exception as e:  # noqa: BLE001 —— 核对不了就不跑，宁可不跑也不跑错游戏
+        return f"读不了脚本链配置，无法核对步骤：{e!r}"
+    step = next((s for s in steps if s.get("index") == index), None)
+    if step is None:
+        return f"第 {index} 项已不存在（步骤被删或顺序已改）"
+    if key and step.get("key") != key:
+        return f"第 {index} 项已变成「{step.get('label', '?')}」，不是请求的「{req.get('step_name', '?')}」（顺序已改）"
+    if not key and chain_config.step_key(step.get("script_path", "")) != chain_config.step_key(script):
+        return f"第 {index} 项的脚本已变（顺序已改）"
+    return ""
+
+
+def _make_lock():
+    return run_lock.RunLock()
+
+
+def _runner_alive() -> bool:
+    try:
+        from dashboard import control
+        return control.runner_alive()
+    except Exception:  # noqa: BLE001 —— 判断不了就不挡
+        return False
+
+
+def _run(index: int) -> int:
     pc = _pc_prepare()
     try:
         if pc:  # 和完整运行一样：静音 + 隐藏 Afterburner 监测（跑完不恢复声音，用户自己开）

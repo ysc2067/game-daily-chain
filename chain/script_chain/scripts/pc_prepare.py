@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import os
 import re
 import sys
 import time
@@ -399,12 +400,59 @@ def _target_hdr(adapter: _LUID, tid: int) -> tuple[bool, bool]:
     return False, False
 
 
+class _TARGET_NAME(ctypes.Structure):  # DISPLAYCONFIG_TARGET_DEVICE_NAME (2)：取显示器稳定的设备路径
+    _fields_ = [("header", _DI_HEADER), ("flags", c_uint), ("outputTech", c_uint),
+                ("edidManufactureId", wintypes.WORD), ("edidProductCodeId", wintypes.WORD),
+                ("connectorInstance", c_uint), ("friendlyName", ctypes.c_wchar * 64),
+                ("devicePath", ctypes.c_wchar * 128)]
+
+
+def _luid_key(adapter: _LUID, tid: int) -> str:
+    return f"luid:{adapter.HighPart & 0xFFFFFFFF:08x}{adapter.LowPart & 0xFFFFFFFF:08x}:{tid}"
+
+
+def _target_name(adapter: _LUID, tid: int) -> tuple[str, str]:
+    """(显示器设备路径, 友好名称)；取不到返回空串。设备路径跨重启稳定，适配器 LUID 重启后会变。"""
+    n = _TARGET_NAME()
+    n.header = _DI_HEADER(2, ctypes.sizeof(n), adapter, tid)
+    if ctypes.windll.user32.DisplayConfigGetDeviceInfo(byref(n)) == 0:
+        return n.devicePath, n.friendlyName
+    return "", ""
+
+
+def _hdr_targets() -> list[dict]:
+    """每个活动显示目标一项：key（稳定标识）、luid（适配器+目标 ID，兜底匹配）、name、sup、on。"""
+    out = []
+    for adapter, tid in _display_targets():
+        sup, on = _target_hdr(adapter, tid)
+        try:
+            path, name = _target_name(adapter, tid)
+        except Exception:  # noqa: BLE001
+            path, name = "", ""
+        luid = _luid_key(adapter, tid)
+        out.append({"key": path.lower() if path else luid, "luid": luid, "name": name or luid,
+                    "sup": sup, "on": on, "_adapter": adapter, "_id": tid})
+    return out
+
+
+def _hdr_set_target(t: dict, on: bool) -> bool:
+    """只改这一个显示目标的 HDR，返回接口是否接受（不代表已生效，生效要另行核对）。"""
+    put = ctypes.windll.user32.DisplayConfigSetDeviceInfo
+    for typ in (16, 10):  # 先用新接口 SET_HDR_STATE，不认再退回 SET_ADVANCED_COLOR_STATE
+        st = _SET_STATE()
+        st.header = _DI_HEADER(typ, ctypes.sizeof(st), t["_adapter"], t["_id"])
+        st.value = 1 if on else 0
+        if put(byref(st)) == 0:
+            return True
+    return False
+
+
 def hdr_get() -> bool | None:
     """有显示器开着 HDR 返回 True；都没开返回 False；没有支持 HDR 的显示器返回 None。"""
-    states = [_target_hdr(a, t) for a, t in _display_targets()]
-    if not any(sup for sup, _ in states):
+    states = _hdr_targets()
+    if not any(t["sup"] for t in states):
         return None
-    return any(on for sup, on in states if sup)
+    return any(t["on"] for t in states if t["sup"])
 
 
 def displays_headless() -> bool:
@@ -463,6 +511,10 @@ def _press_hdr_hotkey() -> bool:
     return ctypes.windll.user32.SendInput(len(seq), arr, ctypes.sizeof(_INPUT)) == len(seq)
 
 
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
+
+
 def _hdr_reached(on: bool) -> bool:
     state = hdr_get()
     return state is True if on else state in (False, None)
@@ -470,9 +522,9 @@ def _hdr_reached(on: bool) -> bool:
 
 def _wait_hdr(on: bool, limit: int = 10) -> bool:
     for _ in range(limit):  # 切换要一两秒才生效，屏幕会黑一下
-        time.sleep(1)
+        _sleep(1)
         if _hdr_reached(on):
-            time.sleep(2)
+            _sleep(2)
             return _hdr_reached(on)
     return False
 
@@ -483,24 +535,18 @@ HDR_LAST_METHOD = ""
 def hdr_set(on: bool, force: bool = False) -> bool:
     """所有支持 HDR 的显示器设为 on，返回设置后是否达到目标；用了哪种办法记在 HDR_LAST_METHOD。
     force：不看"支持"位也照样设置（显示器关机时关掉的 HDR，恢复时"支持"位是 0）。
+    现在只用于恢复旧版（单一布尔值）状态记录；日常开关按显示目标分别处理，见 hdr_off_for_run。
 
     2026-11-16：显示器按电源键关掉后 DisplayConfigSetDeviceInfo 返回 50（不支持），接口切不动，
     这时再模拟一次 Win+Alt+B 兜底（显示器开着时实测 0.5 秒生效）。快捷键是"切换"，只在确认
     还没到目标状态时按一次，按完再核对。"""
     global HDR_LAST_METHOD
     HDR_LAST_METHOD = ""
-    put = ctypes.windll.user32.DisplayConfigSetDeviceInfo
-    targets = _display_targets()
-    for adapter, tid in targets:
-        sup, cur = _target_hdr(adapter, tid)
-        if cur == on or not (sup or force):
+    targets = _hdr_targets()
+    for t in targets:
+        if t["on"] == on or not (t["sup"] or force):
             continue
-        for typ in (16, 10):  # 先用新接口 SET_HDR_STATE，不认再退回 SET_ADVANCED_COLOR_STATE
-            s = _SET_STATE()
-            s.header = _DI_HEADER(typ, ctypes.sizeof(s), adapter, tid)
-            s.value = 1 if on else 0
-            if put(byref(s)) == 0:
-                break
+        _hdr_set_target(t, on)
     if _wait_hdr(on):
         HDR_LAST_METHOD = "接口"
         return True
@@ -518,22 +564,102 @@ def _read_json(path: Path, default):
         return default
 
 
+def _write_json_atomic(path: Path, data) -> None:
+    """先写同目录临时文件再 os.replace：中途崩溃也不会留下半截 JSON。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def hdr_option_on() -> bool:
     return bool(_read_json(SETTINGS_FILE, {}).get("hdr_off_during_run", False))
 
 
-def _hdr_turned_off_by_us() -> bool:
+# HDR 状态文件（2026-12-02 起按显示目标分别记录）：
+#   {"version": 2, "at": 时间, "targets": {稳定标识: {"luid": ..., "name": ...}}, "legacy_all": false}
+# targets 里只放"本程序把它从开改成关"的显示目标，恢复时只打开这些，原本就关着的副屏不动。
+# 旧版格式 {"turned_off": true, "at": 时间} 读作 legacy_all=True：按旧逻辑整体恢复一次。
+def _hdr_state_load() -> dict:
+    empty = {"at": 0.0, "targets": {}, "legacy_all": False}
     st = _read_json(HDR_STATE_FILE, {})
-    if not st.get("turned_off"):
-        return False
-    if time.time() - float(st.get("at", 0)) > HDR_STATE_TTL:
+    if not isinstance(st, dict):
+        return empty
+    raw = st.get("targets") if isinstance(st.get("targets"), dict) else {}
+    targets = {str(k): (v if isinstance(v, dict) else {}) for k, v in raw.items()}
+    legacy = bool(st.get("turned_off")) or bool(st.get("legacy_all"))
+    if not targets and not legacy:
+        return empty
+    try:
+        at = float(st.get("at", 0) or 0)
+    except (TypeError, ValueError):
+        at = 0.0
+    if time.time() - at > HDR_STATE_TTL:
         HDR_STATE_FILE.unlink(missing_ok=True)
-        return False
-    return True
+        return empty
+    return {"at": at, "targets": targets, "legacy_all": legacy}
+
+
+def _hdr_state_save(st: dict) -> None:
+    if not st["targets"] and not st["legacy_all"]:
+        HDR_STATE_FILE.unlink(missing_ok=True)
+        return
+    _write_json_atomic(HDR_STATE_FILE, {"version": 2, "at": st["at"], "targets": st["targets"],
+                                        "legacy_all": st["legacy_all"]})
+
+
+def _hdr_turned_off_by_us() -> bool:
+    st = _hdr_state_load()
+    return bool(st["targets"] or st["legacy_all"])
+
+
+def _hdr_match(key: str, rec: dict, current: list[dict]) -> dict | None:
+    """按稳定标识找当前的显示目标，找不到再按适配器+目标 ID 兜底。"""
+    for t in current:
+        if t["key"] == key:
+            return t
+    luid = rec.get("luid")
+    for t in current:
+        if luid and t["luid"] == luid:
+            return t
+    return None
+
+
+def _hdr_reached_targets(recs: dict, on: bool) -> set[str]:
+    current = _hdr_targets()
+    out = set()
+    for key, rec in recs.items():
+        t = _hdr_match(key, rec, current)
+        if t is not None and t["on"] == on:
+            out.add(key)
+    return out
+
+
+def _wait_targets(recs: dict, on: bool, limit: int = 10) -> set[str]:
+    """等 recs（稳定标识 -> 记录）里的显示目标都到 on；返回到达的标识集合（全部到达后隔 2 秒再核对一次）。"""
+    reached: set[str] = set()
+    for _ in range(limit):
+        _sleep(1)
+        reached = _hdr_reached_targets(recs, on)
+        if len(reached) == len(recs):
+            _sleep(2)
+            return _hdr_reached_targets(recs, on)
+    return reached
+
+
+def _names(recs: dict, keys) -> str:
+    return "、".join(str(recs[k].get("name") or k) for k in keys)
 
 
 def hdr_off_for_run(say=print) -> None:
-    """开跑前：选项打开且 HDR 开着 → 关掉并记下，跑完由 hdr_restore_after_run 打开。出错不影响跑日常。"""
+    """开跑前：选项打开时把开着 HDR 的显示目标逐个关掉并分别记下，跑完由 hdr_restore_after_run 只打开它们。
+
+    先原子写下"要关哪些屏"的意图记录再改设备：改完设备进程崩了也有恢复依据
+    （恢复时发现该屏其实还开着，就直接清掉记录）。出错不影响跑日常。"""
+    global HDR_LAST_METHOD
     try:  # 2026-11-19：显示器不在（无头）时不管 HDR 选项，直接改用虚拟显示器
         if displays_headless():
             ok, why = vdisplay_start(say)
@@ -546,45 +672,125 @@ def hdr_off_for_run(say=print) -> None:
     if not hdr_option_on():
         return
     try:
-        state = hdr_get()
-        if state is None:
+        HDR_LAST_METHOD = ""
+        targets = _hdr_targets()
+        if not any(t["sup"] for t in targets):
             say("HDR：没有支持 HDR 的显示器，跳过")
-        elif not state:
-            pending = _hdr_turned_off_by_us()
+            return
+        st = _hdr_state_load()
+        on_now = [t for t in targets if t["on"]]
+        if not on_now:
+            pending = bool(st["targets"] or st["legacy_all"])
             if pending:  # 上次关掉后没恢复成（例如中途停了），刷新时间，这次跑完照样打开
-                HDR_STATE_FILE.write_text(json.dumps({"turned_off": True, "at": time.time()}), encoding="utf-8")
+                st["at"] = time.time()
+                _hdr_state_save(st)
             say("HDR：开跑前已是关闭" + ("（上次关掉后还没打开，跑完会打开）" if pending else "，跑完不动"))
-        elif hdr_set(False):
-            REPO_DATA.mkdir(parents=True, exist_ok=True)
-            HDR_STATE_FILE.write_text(json.dumps({"turned_off": True, "at": time.time()}), encoding="utf-8")
-            say("HDR：已关闭" + ("（用 Win+Alt+B）" if HDR_LAST_METHOD == "Win+Alt+B" else "") + "，跑完会重新打开")
+            return
+        recs = {t["key"]: {"luid": t["luid"], "name": t["name"]} for t in on_now}
+        st["targets"].update(recs)
+        st["at"] = time.time()
+        _hdr_state_save(st)  # 先原子写意图记录，再改设备
+        for t in on_now:
+            try:
+                if not _hdr_set_target(t, False):
+                    say(f"HDR：{t['name']} 接口关闭失败")
+            except Exception as e:  # noqa: BLE001
+                say(f"HDR：{t['name']} 关闭出错：{e!r}")
+        done = _wait_targets(recs, False)
+        if len(done) == len(recs):
+            HDR_LAST_METHOD = "接口"
         else:
-            # 2026-11-16 实测：显示器关机/断开时 DisplayConfigSetDeviceInfo 返回 50（不支持），关不掉。
-            # 2026-11-17：改用虚拟显示器兜底（见下方"虚拟显示器"一节）
-            ok, why = vdisplay_start(say)
-            if ok:
-                say("HDR：开着但关不掉（显示器多半关着），改用虚拟显示器（3840x2160，无 HDR）跑，跑完自动删掉")
-            else:
-                say(f"HDR：开着但关不掉，虚拟显示器也没建成（{why}），游戏识图大概率失败；"
-                    "请在关显示器前先关 HDR（Win+Alt+B）")
+            # Win+Alt+B 是全局"切换"：只在所有支持 HDR 的屏都还开着时才按，免得把原本关着的副屏打开
+            current = _hdr_targets()
+            if current and all(t["on"] for t in current if t["sup"]) and _press_hdr_hotkey():
+                done = _wait_targets(recs, False)
+                if len(done) == len(recs):
+                    HDR_LAST_METHOD = "Win+Alt+B"
+        failed = [k for k in recs if k not in done]
+        for k in failed:  # 没关掉的屏不算本程序改过的，不留恢复记录
+            st["targets"].pop(k, None)
+        _hdr_state_save(st)
+        if not failed:
+            say(f"HDR：已关闭（{_names(recs, recs)}）" + ("（用 Win+Alt+B）" if HDR_LAST_METHOD == "Win+Alt+B" else "")
+                + "，跑完会重新打开")
+            return
+        if done:
+            say(f"HDR：已关闭（{_names(recs, done)}），跑完会重新打开")
+        say(f"HDR：{_names(recs, failed)} 开着但关不掉")
+        # 2026-11-16 实测：显示器关机/断开时 DisplayConfigSetDeviceInfo 返回 50（不支持），关不掉。
+        # 2026-11-17：改用虚拟显示器兜底（见下方"虚拟显示器"一节）
+        ok, why = vdisplay_start(say)
+        if ok:
+            say("HDR：开着但关不掉（显示器多半关着），改用虚拟显示器（3840x2160，无 HDR）跑，跑完自动删掉")
+        else:
+            say(f"HDR：开着但关不掉，虚拟显示器也没建成（{why}），游戏识图大概率失败；"
+                "请在关显示器前先关 HDR（Win+Alt+B）")
     except Exception as e:  # noqa: BLE001
         say(f"HDR：关闭出错（忽略，继续）：{e!r}")
 
 
+def _hdr_restore_targets(st: dict, say) -> None:
+    """只打开记录里的显示目标；每台核实已打开后才删它的记录，失败的保留下次再试。"""
+    global HDR_LAST_METHOD
+    HDR_LAST_METHOD = ""
+    current = _hdr_targets()
+    todo = {}
+    for key, rec in list(st["targets"].items()):
+        name = rec.get("name") or key
+        t = _hdr_match(key, rec, current)
+        if t is None:
+            say(f"HDR：找不到显示器 {name}（可能断开了），保留记录，下次再恢复")
+            continue
+        if t["on"]:
+            st["targets"].pop(key, None)
+            say(f"HDR：{name} 已是打开，不用恢复")
+            continue
+        try:  # 显示器关机时"支持"位是 0，照样设置
+            if not _hdr_set_target(t, True):
+                say(f"HDR：{name} 接口打开失败")
+        except Exception as e:  # noqa: BLE001
+            say(f"HDR：{name} 打开出错：{e!r}")
+        todo[key] = rec
+    if todo:
+        done = _wait_targets(todo, True)
+        missing = {k: todo[k] for k in todo if k not in done}
+        # 只有一台活动显示目标时按 Win+Alt+B 才不会误开别的屏
+        if missing and len(current) == 1 and _press_hdr_hotkey():
+            got = _wait_targets(missing, True)
+            if got:
+                HDR_LAST_METHOD = "Win+Alt+B"
+            done |= got
+        for key, rec in todo.items():
+            name = rec.get("name") or key
+            if key in done:
+                st["targets"].pop(key, None)
+                _hdr_state_save(st)  # 每台核实后立即落盘
+                say(f"HDR：{name} 已重新打开" + ("（用 Win+Alt+B）" if HDR_LAST_METHOD == "Win+Alt+B" else ""))
+            else:
+                say(f"HDR：{name} 重新打开失败，保留记录（下次收尾再试），也可按 Win+Alt+B 手动打开")
+    _hdr_state_save(st)
+
+
 def hdr_restore_after_run(say=print) -> None:
-    """跑完：先删掉开跑时建的虚拟显示器（有的话）；再只在开跑时由本程序关掉过 HDR 时重新打开。"""
+    """跑完：先删掉开跑时建的虚拟显示器（有的话）；再只把开跑时由本程序关掉的显示目标重新打开。"""
     try:
         vdisplay_stop(say)
     except Exception as e:  # noqa: BLE001
         say(f"虚拟显示器：删除出错：{e!r}")
-    if not _hdr_turned_off_by_us():
+    st = _hdr_state_load()
+    if not st["targets"] and not st["legacy_all"]:
         return
     try:
-        if hdr_set(True, force=True):
-            HDR_STATE_FILE.unlink(missing_ok=True)
-            say("HDR：已重新打开" + ("（用 Win+Alt+B）" if HDR_LAST_METHOD == "Win+Alt+B" else ""))
-        else:
-            say("HDR：重新打开失败，可按 Win+Alt+B 手动打开")
+        if st["legacy_all"]:  # 旧版记录不知道关的是哪台：按旧逻辑整体打开一次
+            if hdr_set(True, force=True):
+                st["legacy_all"] = False
+                st["targets"] = {}
+                _hdr_state_save(st)
+                say("HDR：已重新打开" + ("（用 Win+Alt+B）" if HDR_LAST_METHOD == "Win+Alt+B" else ""))
+            else:
+                say("HDR：重新打开失败，可按 Win+Alt+B 手动打开")
+            return
+        _hdr_restore_targets(st, say)
     except Exception as e:  # noqa: BLE001
         say(f"HDR：重新打开出错：{e!r}，可按 Win+Alt+B 手动打开")
 
